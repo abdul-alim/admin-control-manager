@@ -3,11 +3,11 @@
 A GTK control panel for locking down small-office Ubuntu desktops that are used
 for browsing, with a signed self-update channel.
 
-Current version: **1.3.1**
+Current version: **1.3.2**
 
 > **Status:** source complete; releases are served from GitHub Pages
 > (`https://abdul-alim.github.io/admin-control-manager/`, `gh-pages` branch).
-> The first install of 1.3.1 (the version that ships the updater) still uses
+> The first install of 1.3.2 (the version that ships the updater) still uses
 > the manual `unzip` + `sudo bash install.sh` step. After that, updates happen
 > from the GUI's **Check for updates** button.
 

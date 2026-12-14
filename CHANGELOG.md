@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.2 — 2026-12-14
+
+- Fix `update-check`/`self-update` printing `T: unbound variable` from their
+  EXIT trap under `set -u`, which also leaked a temp directory on every check.
+  Trap now uses `${T:-}`.
+
 ## 1.3.1 — 2026-12-14
 
 - Release channel moved from a Cloudflare Pages project to a GitHub Pages

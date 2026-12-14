@@ -290,7 +290,7 @@ PY
 do_update_check() {
     local T LINE
     T="$(mktemp -d)" || exit 1
-    trap 'rm -rf "$T"' EXIT
+    trap 'rm -rf "${T:-}"' EXIT
     LINE="$(fetch_update_manifest "$T")" || { say "Update check failed."; exit 1; }
     read -r NEW_VER NEW_SHA NEW_FILE <<< "$LINE"
     CUR="$(acm_version)"
@@ -307,7 +307,7 @@ self_update_action() {
     local T LINE BASE GOT INST
     CUR="$(acm_version)"
     T="$(mktemp -d)" || exit 1
-    trap 'rm -rf "$T"' EXIT
+    trap 'rm -rf "${T:-}"' EXIT
     LINE="$(fetch_update_manifest "$T")" || { say "Update failed."; exit 1; }
     read -r NEW_VER NEW_SHA NEW_FILE <<< "$LINE"
     say "Installed: $CUR"

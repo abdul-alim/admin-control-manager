@@ -145,7 +145,7 @@ sudo /usr/local/lib/acm/acm-helper self-update
 
 ## Bootstrap and rollback
 
-- The one-time install of 1.3.1 must still use the old manual install
+- The one-time install of 1.3.2 must still use the old manual install
   (`unzip` + `sudo bash install.sh`). After that, updates are in-place.
 - If the release site is unreachable, check downloads fail harmlessly; the
   existing installation continues to work.
@@ -154,7 +154,7 @@ sudo /usr/local/lib/acm/acm-helper self-update
 - State in `/etc/acm` (allowlists, download level, update URL, etc.) is not
   touched by updates.
 
-## Local tests performed (1.3.0, 1.3.1)
+## Local tests performed (1.3.0–1.3.2)
 
 On the dev Mac (no Ubuntu desktop available locally):
 
@@ -165,7 +165,9 @@ On the dev Mac (no Ubuntu desktop available locally):
   - `update-check` reports `UPDATE_AVAILABLE 1.2.0 -> 9.9.9`;
   - `self-update` downloads, checks SHA-256, and runs the installer;
   - a tampered manifest fails signature verification and is refused.
-- 1.3.1 additionally verified: published manifest/signature round-trip from the
-  live `gh-pages` URL, and a desk-side `update-check` against it.
+- 1.3.1/1.3.2 additionally verified: live `gh-pages` manifest fetch, signature
+  and zip-hash verification, `update-check` and `self-update` download path
+  against the real URL, and rejection of a tampered manifest served locally.
+  `self-update` stops at the root guard on macOS, as expected.
 - Real GUI/Ubuntu functional testing remains to be done on an Ubuntu test
   machine.

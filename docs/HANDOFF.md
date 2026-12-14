@@ -6,7 +6,7 @@ Read this first when picking up the project in a new session. Then read
 
 ## Current state
 
-- **Version:** `1.3.1` (`acm/VERSION`).
+- **Version:** `1.3.2` (`acm/VERSION`).
 - **Code:** ACM GTK control panel + root helper + installer complete in this
   repo. Earlier features include Google Chrome download-level dropdown
   (`DownloadRestrictions` 0–3), account controls, USB policy, DNS, extension
@@ -31,15 +31,16 @@ Read this first when picking up the project in a new session. Then read
   - `acm-release/site/latest.json.sig`
   - `acm-release/site/acm-tool.zip`
   - `acm-release/acm-site.zip`
-  - latest package SHA-256 on 2026-12-14 (1.3.1):
-    `94404a30d4698e401d8eb4c39e4668a5d737fb4046da41cb973fa9fb96ae255b`
+  - latest package SHA-256 on 2026-12-14 (1.3.2):
+    `58807a0091c4c9046340013b9f531f2e153b3640a1f6c41840fe9836eff6c5d5`
     (rebuild after any further change; `publish.sh` recomputes and checks it).
 - **Private key:** `acm-release/keys/acm-release-key.pem` exists locally,
   mode 0600, **gitignored**. Do not commit, print, or share. Back it up
   securely outside the repo.
 - **Public key:** `acm/release-pub.pem` (committed).
-- **Git:** local repo with two commits on `main`; remote `origin` is
-  `git@github.com:abdul-alim/admin-control-manager.git`.
+- **Git:** `origin` = `git@github.com:abdul-alim/admin-control-manager.git`.
+  `main` and `gh-pages` are both pushed. Pages is enabled on `gh-pages` and
+  serving (`server: GitHub.com`, correct content types, 404 for missing files).
 
 ## Environment notes (dev Mac)
 
@@ -61,25 +62,27 @@ Read this first when picking up the project in a new session. Then read
 
 ## Not done yet / open items
 
-1. **Enable GitHub Pages once.** Settings → Pages → Source "Deploy from a
-   branch" → `gh-pages` → `/ (root)`. The branch exists after the first
-   `./acm-release/publish.sh`. Then verify the live site with the commands in
-   [`UPDATE-SYSTEM.md`](UPDATE-SYSTEM.md).
-2. **Bootstrap desks manually once with 1.3.1.**
+1. **Bootstrap one desk manually with 1.3.2, then exercise the updater there.**
    - Copy/unzip `acm-tool.zip` and run `sudo bash install.sh`.
-   - After that, **Check for updates** in the GUI updates in place.
-   - Never let a desk keep a build that predates 1.3.1 and expects the old
-     Cloudflare URL.
-3. **Test on real Ubuntu desktop/VM.**
+   - Run `sudo /usr/local/lib/acm/acm-helper update-check` (expect "Already up
+     to date.") and a real `self-update` from a lower version; confirm
+     `/usr/local/lib/acm` is replaced cleanly and `/etc/acm` is untouched.
+   - This is the part the live site does not prove: the site verifies, but no
+     root-run updater has touched a real Ubuntu install yet.
+   - Never let a desk keep a build that predates 1.3.1 (old Cloudflare URL) or a
+     1.3.1 build (the `T: unbound variable` trap bug).
+2. **Test on real Ubuntu desktop/VM.**
    - Local Mac checks covered shell syntax, Python compile, signature/hash
      verification and a local signed manifest/installer fixture.
    - Still test: GUI launch, button flow, actual `install.sh` update from
      `/usr/local/lib/acm`, Chrome policy application, download dropdown,
      noexec, accounts, USB, DNS, and report.
-4. **Publish to git remote.**
-   - `main` and `gh-pages` must both be pushed; a repo that exists locally
-     only cannot update desks.
-5. **Optional hardening/improvements.**
+3. **Keep the two branches in step.**
+   - A release needs `main` (source) and `gh-pages` (payload). Publishing only
+     the branch pointing at different source is fine for delivery, but `main`
+     must carry the matching `VERSION`, so never commit a bump without building
+     and publishing it.
+4. **Optional hardening/improvements.**
    - Consider a GitHub Actions workflow to build/sign; the signing key must
      stay local or go in a secure secret, so current flow is local signing.
    - Confirm whether `acm-askpass`/sudo credential-cache behavior is desired
@@ -106,7 +109,7 @@ Suggested first message:
 > Read `/Users/abdul-4280/Documents/admin-control-manager/README.md`,
 > `docs/HANDOFF.md`, `docs/ARCHITECTURE.md`, and `docs/UPDATE-SYSTEM.md`.
 > Check `git status` and `git log --oneline`. Continue from the open items:
-> enable Pages / push, and test on Ubuntu.
+> bootstrap a desk with 1.3.2 and test it on Ubuntu.
 
 Then run:
 
