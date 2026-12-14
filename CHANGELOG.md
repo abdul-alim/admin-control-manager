@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.3.4 — 2026-12-14
+
+- Overview redesign, after the first real-desk screenshot:
+  - the USB switch no longer stretches to fill the row — pinned to 42×22 and
+    right-aligned with the download-level dropdown, so both controls line up;
+  - status words are tinted pills instead of bare coloured text, so the column
+    scans at a glance;
+  - one consistent table: 150 px control column, wrapping detail column, fixed
+    status pill column;
+  - header rebuilt (title + version, action on the right), "Apply all
+    hardening" is now the single primary action, page margins normalised
+    across all tabs, extension tags use the same pill treatment;
+  - all styling lives in one small inline stylesheet (`CSS` in
+    `admin-control-manager.py`), tinted over the theme so light and dark both
+    stay legible.
+- `acm/ui-preview.html` rewritten as a faithful mirror of the real Overview.
+
 ## 1.3.3 — 2026-12-14
 
 - One-line installer, nvm-style:

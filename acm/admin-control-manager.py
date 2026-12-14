@@ -26,7 +26,7 @@ import zipfile
 import gi
 
 gi.require_version("Gtk", "3.0")
-from gi.repository import GLib, Gtk  # noqa: E402
+from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
 HELPER = "/usr/local/lib/acm/acm-helper"
 ASKPASS = "/usr/local/lib/acm/acm-askpass"
@@ -294,6 +294,45 @@ def check_status():
     return rows
 
 
+# Small stylesheet so the panel reads as one tidy table instead of GTK's
+# defaults: compact status pills, aligned controls, a fixed-size switch.
+# Every colour is a tint over the theme background, so it stays legible in
+# both light and dark themes.
+CSS = b"""
+.acm-head       { margin-bottom: 4px; }
+.acm-title      { font-size: 15px; font-weight: 700; }
+.acm-version    { font-size: 11px; opacity: 0.55; }
+.acm-state      { border-radius: 4px; padding: 1px 8px; margin: 2px 0; }
+.acm-state-ok   { background: alpha(#1a7f37, 0.14); color: #1a7f37; }
+.acm-state-warn { background: alpha(#9a6700, 0.16); color: #9a6700; }
+.acm-state-bad  { background: alpha(#b42318, 0.16); color: #b42318; }
+.acm-key        { padding: 3px 0; }
+.acm-detail     { opacity: 0.85; }
+.acm-log        { padding: 6px 8px; }
+.acm-primary    { background-image: none; background-color: #2f74d0;
+                  border-color: #2765b6; color: #fff; font-weight: 600;
+                  text-shadow: none; }
+.acm-primary:hover { background-color: #2765b6; }
+.acm-chip       { border-radius: 4px; padding: 1px 8px; }
+.acm-chip-force { background: alpha(#1b5aa8, 0.14); color: #1b5aa8; }
+.acm-chip-allow { background: alpha(#4b5158, 0.12); color: #454b52; }
+switch          { min-width: 42px; min-height: 22px; }
+switch slider   { min-width: 16px; min-height: 16px; }
+"""
+
+
+def apply_css():
+    """Best-effort: a themeless GTK still works if this fails."""
+    try:
+        prov = Gtk.CssProvider()
+        prov.load_from_data(CSS)
+        Gtk.StyleContext.add_provider_for_screen(
+            Gdk.Screen.get_default(), prov,
+            Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def shutil_which(name):
     for d in os.environ.get("PATH", "").split(":"):
         p = os.path.join(d, name)
@@ -305,8 +344,9 @@ def shutil_which(name):
 # --------------------------------------------------------------------------
 class ACM(Gtk.Window):
     def __init__(self):
+        apply_css()
         super().__init__(title="Admin Control Manager")
-        self.set_default_size(880, 720)
+        self.set_default_size(920, 760)
         self.set_border_width(12)
         self.busy = False
         self._name_lookup_running = False
@@ -314,14 +354,20 @@ class ACM(Gtk.Window):
         outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         self.add(outer)
 
-        head = Gtk.Box(spacing=6)
+        head = Gtk.Box(spacing=10)
+        head.get_style_context().add_class("acm-head")
         title = Gtk.Label()
-        title.set_markup("<b>Admin Control Manager</b>  <span size='small'>v%s</span>"
-                         % tool_version())
+        title.set_markup("Admin Control Manager")
+        title.get_style_context().add_class("acm-title")
         title.set_xalign(0)
-        head.pack_start(title, True, True, 0)
+        head.pack_start(title, False, False, 0)
+        ver = Gtk.Label(label="v%s" % tool_version())
+        ver.get_style_context().add_class("acm-version")
+        ver.set_valign(Gtk.Align.CENTER)
+        head.pack_start(ver, False, False, 0)
         upd = Gtk.Button(label="Check for updates")
-        upd.set_tooltip_text("Check the Cloudflare-hosted signed release for a newer ACM version")
+        upd.set_tooltip_text("Check the signed release channel for a newer ACM version")
+        upd.set_valign(Gtk.Align.CENTER)
         upd.connect("clicked", self.on_update_clicked)
         head.pack_end(upd, False, False, 0)
         outer.pack_start(head, False, False, 0)
@@ -343,6 +389,7 @@ class ACM(Gtk.Window):
         self.log.set_editable(False)
         self.log.set_monospace(True)
         self.log.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
+        self.log.get_style_context().add_class("acm-log")
         sw.add(self.log)
         lf.add(sw)
         outer.pack_start(lf, False, False, 0)
@@ -366,15 +413,16 @@ class ACM(Gtk.Window):
 
     # -------------------------------------------------------------- overview
     def build_overview(self):
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin=10)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin=12)
         self.nb.append_page(box, Gtk.Label(label="Overview"))
 
         frame = Gtk.Frame(label="Current state")
-        self.grid = Gtk.Grid(column_spacing=12, row_spacing=6, margin=10)
+        self.grid = Gtk.Grid(column_spacing=14, row_spacing=6, margin=12)
         frame.add(self.grid)
         box.pack_start(frame, False, False, 0)
 
-        bar = Gtk.Box(spacing=6)
+        bar = Gtk.Box(spacing=8)
+        bar.set_margin_top(2)
         box.pack_start(bar, False, False, 0)
 
         b = Gtk.Button(label="Refresh / verify")
@@ -382,6 +430,7 @@ class ACM(Gtk.Window):
         bar.pack_start(b, False, False, 0)
 
         b = Gtk.Button(label="Apply all hardening")
+        b.get_style_context().add_class("acm-primary")
         b.set_tooltip_text("Policy, Firefox, USB noexec, updates, USB logging, drift timer")
         b.connect("clicked", self.on_action, "hardening-all",
                   "Apply all hardening steps? (accounts are not touched)", None)
@@ -483,24 +532,33 @@ class ACM(Gtk.Window):
         for child in self.grid.get_children():
             self.grid.remove(child)
         rows = check_status()
-        colours = {"ok": "#1a7f37", "warn": "#9a6700", "bad": "#b42318"}
         marks = {"ok": "PASS", "warn": "WARN", "bad": "FAIL"}
         for i, r in enumerate(rows):
             lab = Gtk.Label()
-            lab.set_markup("<b>%s</b>" % GLib.markup_escape_text(r["label"]))
+            lab.set_markup("%s" % GLib.markup_escape_text(r["label"]))
             lab.set_xalign(0)
-            lab.set_size_request(140, -1)
+            lab.set_size_request(150, -1)
+            lab.set_valign(Gtk.Align.CENTER)
+            lab.get_style_context().add_class("acm-key")
             self.grid.attach(lab, 0, i, 1, 1)
 
+            # status pill, not just coloured text: the colour reads from a
+            # glance across the whole table, the word reads on close look.
             st = Gtk.Label()
-            st.set_markup('<span foreground="%s"><b>%s</b></span>' % (colours[r["state"]], marks[r["state"]]))
-            st.set_xalign(0)
-            st.set_size_request(52, -1)
+            st.set_markup('<span size="small" weight="bold">%s</span>' % marks[r["state"]])
+            st.get_style_context().add_class("acm-state")
+            st.get_style_context().add_class("acm-state-%s" % r["state"])
+            st.set_valign(Gtk.Align.CENTER)
+            st.set_halign(Gtk.Align.START)
+            st.set_size_request(58, -1)
             self.grid.attach(st, 1, i, 1, 1)
 
-            det = Gtk.Label(label=r["detail"])
+            det = Gtk.Label(label="" if r["label"] == "Chrome downloads" else r["detail"])
             det.set_xalign(0)
             det.set_line_wrap(True)
+            det.set_hexpand(True)
+            det.set_valign(Gtk.Align.CENTER)
+            det.get_style_context().add_class("acm-detail")
             self.grid.attach(det, 2, i, 1, 1)
 
             # one switch: pendrives allowed / not allowed
@@ -508,11 +566,16 @@ class ACM(Gtk.Window):
                 sw = Gtk.Switch()
                 sw.set_active(r["state"] != "ok")     # active == allowed
                 sw.set_valign(Gtk.Align.CENTER)
+                sw.set_halign(Gtk.Align.END)
+                sw.set_hexpand(False)
                 sw.set_tooltip_text(
                     "Off: pendrives are blocked — nothing mounts.\n"
                     "On: pendrives work again. Meant to be temporary.")
                 sw.connect("state-set", self.on_usb_switch)
-                self.grid.attach(sw, 3, i, 1, 1)
+                holder = Gtk.Box()
+                holder.set_halign(Gtk.Align.END)
+                holder.pack_start(sw, False, False, 0)
+                self.grid.attach(holder, 3, i, 1, 1)
 
             if r["label"] == "Chrome downloads":
                 combo = Gtk.ComboBoxText()
@@ -520,11 +583,15 @@ class ACM(Gtk.Window):
                     combo.append(str(lvl), DOWNLOAD_LEVELS[lvl])
                 combo.set_active_id(str(r["download_level"]))
                 combo.set_valign(Gtk.Align.CENTER)
+                combo.set_halign(Gtk.Align.END)
                 combo.set_tooltip_text(
                     "Chrome DownloadRestrictions policy. "
                     "Restart Chrome to apply.")
                 combo.connect("changed", self.on_download_level)
-                self.grid.attach(combo, 3, i, 1, 1)
+                holder = Gtk.Box()
+                holder.set_halign(Gtk.Align.END)
+                holder.pack_start(combo, False, False, 0)
+                self.grid.attach(holder, 3, i, 1, 1)
         self.grid.show_all()
 
         bad = [r["label"] for r in rows if r["state"] == "bad"]
@@ -534,7 +601,7 @@ class ACM(Gtk.Window):
 
     # ------------------------------------------------------------ extensions
     def build_extensions(self):
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin=10)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin=12)
         self.nb.append_page(box, Gtk.Label(label="Extensions"))
 
         info = Gtk.Label()
@@ -619,8 +686,11 @@ class ACM(Gtk.Window):
 
             tag = "force-installed" if eid in forced else "allowed"
             chip = Gtk.Label()
-            chip.set_markup('<span size="small" foreground="%s">%s</span>'
-                            % ("#1b5aa8" if eid in forced else "#4b5158", tag))
+            chip.set_markup('<span size="small" weight="bold">%s</span>' % tag)
+            chip.get_style_context().add_class("acm-chip")
+            chip.get_style_context().add_class(
+                "acm-chip-force" if eid in forced else "acm-chip-allow")
+            chip.set_valign(Gtk.Align.CENTER)
             hb.pack_start(chip, False, False, 0)
 
             btn = Gtk.Button(label="Remove")
@@ -741,7 +811,7 @@ class ACM(Gtk.Window):
 
     # -------------------------------------------------------------- software
     def build_software(self):
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin=10)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin=12)
         self.nb.append_page(box, Gtk.Label(label="Software"))
 
         info = Gtk.Label()
@@ -808,7 +878,7 @@ class ACM(Gtk.Window):
 
     # --------------------------------------------------------------- network
     def build_network(self):
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin=10)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin=12)
         self.nb.append_page(box, Gtk.Label(label="Network"))
 
         info = Gtk.Label()
