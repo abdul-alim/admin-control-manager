@@ -73,7 +73,7 @@ Read this first when picking up the project in a new session. Then read
 
 ## Important paths
 
-- Repo: `/Users/abdul-4280/Downloads/untitled folder/admin-control-manager`
+- Repo: `/Users/abdul-4280/Documents/admin-control-manager`
 - App source: `acm/` (GUI `admin-control-manager.py`, helper `acm-helper`)
 - Release tool: `acm-release/release.sh`
 - Signing key: `acm-release/keys/acm-release-key.pem` (ignored)
@@ -87,7 +87,7 @@ Read this first when picking up the project in a new session. Then read
 
 Suggested first message:
 
-> Read `/Users/abdul-4280/Downloads/untitled folder/admin-control-manager/README.md`,
+> Read `/Users/abdul-4280/Documents/admin-control-manager/README.md`,
 > `docs/HANDOFF.md`, `docs/ARCHITECTURE.md`, and `docs/UPDATE-SYSTEM.md`.
 > Check `git status` and `git log --oneline`. Continue from the open items:
 > publish the Cloudflare Pages project / git remote and test on Ubuntu.
@@ -95,7 +95,7 @@ Suggested first message:
 Then run:
 
 ```bash
-cd "/Users/abdul-4280/Downloads/untitled folder/admin-control-manager"
+cd "/Users/abdul-4280/Documents/admin-control-manager"
 git status
 git log --oneline
 bash -n acm/install.sh acm/acm-helper acm/acm-askpass acm-release/release.sh
