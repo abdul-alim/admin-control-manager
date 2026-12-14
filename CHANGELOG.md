@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.3.1 — 2026-12-14
+
+- Release channel moved from a Cloudflare Pages project to a GitHub Pages
+  `gh-pages` branch of this repository
+  (`https://abdul-alim.github.io/admin-control-manager/`). The signature chain
+  is unchanged: trust comes from `release-pub.pem`, not from the host.
+- `DEFAULT_UPDATE_BASE` and the `/etc/acm/update-url` seed now point at that
+  URL. No Cloudflare account or Pages project is needed any more.
+- Added `acm-release/publish.sh`: verifies manifest signature, version and zip
+  hash, then publishes `latest.json`, `latest.json.sig` and the zip to
+  `gh-pages` without touching the working tree. Old packages are kept under
+  `archive/<version>/` on that branch.
+- Nothing else changed; the package contents are 1.3.0 plus the URL change.
+
 ## 1.3.0 — 2026-12-14
 
 - Added signed self-update mechanism:

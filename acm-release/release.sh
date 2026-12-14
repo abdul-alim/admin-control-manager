@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # ---------------------------------------------------------------------------
-#  Build, sign and package an Admin Control Manager release for Cloudflare
-#  Pages. Run from the folder that contains acm/ and acm-release/.
+#  Build, sign and package an Admin Control Manager release.
+#  Run from the folder that contains acm/ and acm-release/, then publish with
+#  ./acm-release/publish.sh (pushes the gh-pages branch).
 #
 #      ./acm-release/release.sh
 #
@@ -9,7 +10,7 @@
 #    acm-release/site/acm-tool.zip        the app package (what desks install)
 #    acm-release/site/latest.json         version + sha256 manifest
 #    acm-release/site/latest.json.sig     RSA signature of the manifest
-#    acm-release/acm-site.zip             upload this to Cloudflare Pages
+#    acm-release/acm-site.zip             all-in-one copy of the above three
 #    acm-tool.zip                         manual-install copy (workspace root)
 # ---------------------------------------------------------------------------
 set -euo pipefail
@@ -89,8 +90,10 @@ echo "Built ACM $VERSION"
 echo "  package : $ZIP"
 echo "  manifest: $SITE/latest.json"
 echo "  sha256  : $SHA"
-echo "  upload  : $SITE_ZIP  -> Cloudflare Pages project 'acm-tool-ext'"
+echo "  publish : ./acm-release/publish.sh   (gh-pages branch -> GitHub Pages)"
 echo
-echo "After upload verify:"
-echo "  curl -fsSL https://acm-tool-ext.pages.dev/latest.json"
-echo "  curl -fsSL https://acm-tool-ext.pages.dev/latest.json.sig | openssl dgst -sha256 -verify acm/release-pub.pem -signature /dev/stdin <(curl -fsSL https://acm-tool-ext.pages.dev/latest.json)"
+echo "After publishing verify:"
+echo "  curl -fsSL https://abdul-alim.github.io/admin-control-manager/latest.json"
+echo "  curl -fsSL https://abdul-alim.github.io/admin-control-manager/latest.json.sig -o /tmp/latest.json.sig"
+echo "  curl -fsSL https://abdul-alim.github.io/admin-control-manager/latest.json -o /tmp/latest.json"
+echo "  openssl dgst -sha256 -verify acm/release-pub.pem -signature /tmp/latest.json.sig /tmp/latest.json"

@@ -8,7 +8,8 @@
 | Helper | `acm/acm-helper` | root (via `sudo -A`) | Single privileged entry point. Validates arguments and applies policies, accounts, USB, DNS, reports, updates. |
 | Askpass | `acm/acm-askpass` | logged-in user | Zenity password prompt used by `sudo -A`; `SUDO_ASKPASS` is set by the GUI. |
 | Installer | `acm/install.sh` | root | Installs the above into `/usr/local/lib/acm`, seeds `/etc/acm`, writes the desktop entry, sudo caching and staged-rename systemd unit. |
-| Release script | `acm-release/release.sh` | developer | Zips `acm/`, hashes, creates and signs `latest.json`, builds `acm-site.zip` for Cloudflare Pages. |
+| Release script | `acm-release/release.sh` | developer | Zips `acm/`, hashes, creates and signs `latest.json`, builds `acm-site.zip`. |
+| Publish script | `acm-release/publish.sh` | developer | Re-verifies signature/hash, then commits the site files to the `gh-pages` branch that GitHub Pages serves. |
 | Public key | `acm/release-pub.pem` | root-owned installed copy | Verifies the detached signature of `latest.json`. |
 
 The tool is intentionally dependency-light: Python 3 + PyGObject/GTK3 for the

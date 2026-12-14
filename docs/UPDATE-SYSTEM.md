@@ -5,9 +5,15 @@ unzip `acm-tool.zip` for every release.
 
 ## Release site protocol
 
-The release site is expected at `https://acm-tool-ext.pages.dev` (Cloudflare
-Pages direct upload). `/etc/acm/update-url` on each desk can override it; the
-file is created/seeded by `install.sh` and is root-owned.
+The release site is served by **GitHub Pages** from the `gh-pages` branch of
+this repository, at `https://abdul-alim.github.io/admin-control-manager/`.
+`/etc/acm/update-url` on each desk can override it; the file is created/seeded
+by `install.sh` and is root-owned.
+
+The updater does not care who hosts the files: it fetches `$BASE/<name>` over
+HTTPS and trusts only the signature, so moving hosts later is a URL change, not
+a code change. The URL is baked into `/etc/acm/update-url` on every installed
+desk, though, so changing it means editing that file as root on each desk.
 
 The site has three files:
 
@@ -24,7 +30,7 @@ Signing key:
 - Public: `acm/release-pub.pem`, installed to
   `/usr/local/lib/acm/release-pub.pem`.
 
-If the private key is lost, deployed 1.3.0 clients cannot trust a new key
+If the private key is lost, already-deployed clients cannot trust a new key
 without a manual reinstall of a build with the new public key.
 
 ## Building a release
@@ -33,9 +39,12 @@ From the repository root (macOS dev machine or any Linux/macOS with bash,
 python3, openssl, zip):
 
 ```bash
-# 1. edit acm/VERSION, e.g. 1.3.0 -> 1.3.1
+# 1. edit acm/VERSION, e.g. 1.3.0 -> 1.3.1, and add a CHANGELOG entry
 ./acm-release/release.sh
 ```
+
+Then publish it with `./acm-release/publish.sh` (see the GitHub Pages section).
+`release.sh` only builds local files; nothing is pushed by it.
 
 The script:
 
@@ -53,27 +62,54 @@ The script:
 All generated artifacts (`acm-release/site/`, `acm-release/acm-site.zip`,
 `*.zip`) are gitignored.
 
-## Publishing to Cloudflare Pages
+## Publishing to GitHub Pages
 
-1. Log in to the Cloudflare account that owns `booking-helper-ext.pages.dev`
-   (the same account used for the Booking Helper release site).
-2. Workers & Pages → Create → Pages → **Direct Upload**.
-3. Project name: **`acm-tool-ext`**; upload
-   `acm-release/acm-site.zip` (Create deployment → Production).
-4. Verify:
+The repository is **public**: GitHub Pages on a private repo needs a paid plan,
+and the source is not sensitive (only the private key is, and it stays out of
+git).
+
+One-time setup:
+
+1. Create the GitHub repo `abdul-alim/admin-control-manager` and push `main`.
+2. Settings → Pages → Source **Deploy from a branch** → Branch `gh-pages`,
+   folder `/ (root)`. The branch is created by the first publish.
+3. Confirm `https://abdul-alim.github.io/admin-control-manager/latest.json`
+   responds.
+
+Every release after that:
 
 ```bash
-curl -fsSL https://acm-tool-ext.pages.dev/latest.json
-curl -fsSL https://acm-tool-ext.pages.dev/latest.json.sig -o /tmp/latest.json.sig
-curl -fsSL https://acm-tool-ext.pages.dev/latest.json -o /tmp/latest.json
+# 1. bump acm/VERSION, update CHANGELOG.md, commit
+./acm-release/release.sh     # build + sign
+./acm-release/publish.sh     # verify, commit to gh-pages, push
+```
+
+`publish.sh` refuses to run unless the manifest signature verifies, the
+manifest version equals `acm/VERSION`, and the zip hash equals the signed
+`sha256`. It builds the commit with a throwaway index, so your working tree and
+current branch are untouched, and it keeps old packages under
+`archive/<version>/` on `gh-pages`.
+
+Verify the live site after the push (Pages takes ~1 minute):
+
+```bash
+curl -fsSL https://abdul-alim.github.io/admin-control-manager/latest.json
+curl -fsSL https://abdul-alim.github.io/admin-control-manager/latest.json.sig -o /tmp/latest.json.sig
+curl -fsSL https://abdul-alim.github.io/admin-control-manager/latest.json -o /tmp/latest.json
 openssl dgst -sha256 -verify acm/release-pub.pem \
     -signature /tmp/latest.json.sig /tmp/latest.json
 ```
 
-The new project is **not created or uploaded yet** as of 2026-12-14. The
-local Wrangler OAuth login on the Mac is expired and no `wrangler` CLI was
-found on PATH; use the Cloudflare dashboard direct upload, or re-authenticate
-the CLI first.
+The branch holds `.nojekyll` so Pages serves the files verbatim. GitHub Pages
+is public and unauthenticated — anyone can read the manifest and package, which
+is fine: they are public by design, and the signature is what makes them
+trustworthy.
+
+## Alternative hosts
+
+Cloudflare Pages (free, private-upload) or any static host works by writing its
+base URL into `/etc/acm/update-url`. GitHub Pages is the current choice because
+it needs no extra account and keeps releases next to the code.
 
 ## On-desk update flow
 
@@ -109,7 +145,7 @@ sudo /usr/local/lib/acm/acm-helper self-update
 
 ## Bootstrap and rollback
 
-- The one-time install of 1.3.0 must still use the old manual install
+- The one-time install of 1.3.1 must still use the old manual install
   (`unzip` + `sudo bash install.sh`). After that, updates are in-place.
 - If the release site is unreachable, check downloads fail harmlessly; the
   existing installation continues to work.
@@ -118,7 +154,7 @@ sudo /usr/local/lib/acm/acm-helper self-update
 - State in `/etc/acm` (allowlists, download level, update URL, etc.) is not
   touched by updates.
 
-## Local tests performed (1.3.0)
+## Local tests performed (1.3.0, 1.3.1)
 
 On the dev Mac (no Ubuntu desktop available locally):
 
@@ -129,5 +165,7 @@ On the dev Mac (no Ubuntu desktop available locally):
   - `update-check` reports `UPDATE_AVAILABLE 1.2.0 -> 9.9.9`;
   - `self-update` downloads, checks SHA-256, and runs the installer;
   - a tampered manifest fails signature verification and is refused.
-- Real GUI/Ubuntu functional testing and Cloudflare publishing remain to be
-  done on a Ubuntu test machine.
+- 1.3.1 additionally verified: published manifest/signature round-trip from the
+  live `gh-pages` URL, and a desk-side `update-check` against it.
+- Real GUI/Ubuntu functional testing remains to be done on an Ubuntu test
+  machine.

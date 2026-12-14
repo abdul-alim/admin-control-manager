@@ -25,7 +25,8 @@ if they're missing.
 
 ## Updates (no more manual download + unzip)
 
-The app checks a signed release on Cloudflare Pages. On the Overview header,
+The app checks a signed release published on GitHub Pages
+(`https://abdul-alim.github.io/admin-control-manager/`). On the Overview header,
 click **Check for updates**. If a newer version exists it asks to install it;
 **Download and install now** downloads the zip, verifies the RSA signature on
 the manifest and the SHA-256 of the zip, replaces the installed files
@@ -42,15 +43,16 @@ sudo /usr/local/lib/acm/acm-helper self-update
 How a release is published (from the developer Mac, in the folder that has
 `acm/` and `acm-release/`):
 
-1. Bump `acm/VERSION` (e.g. `1.3.0` -> `1.3.1`).
-2. Run `./acm-release/release.sh`. It builds `acm-release/acm-site.zip`.
-3. Upload that zip to Cloudflare Pages project **acm-tool-ext**
-   (*Workers & Pages -> acm-tool-ext -> Deployments -> Create deployment ->
-   Production -> upload `acm-site.zip`*). If you create the project with a
-   different name/URL, write the URL to `/etc/acm/update-url` on each desk
-   once: `echo https://<name>.pages.dev | sudo tee /etc/acm/update-url`.
-4. Verify `https://acm-tool-ext.pages.dev/latest.json` shows the new version
-   and that the downloaded zip's sha256 matches `latest.json`.
+1. Bump `acm/VERSION` (e.g. `1.3.1` -> `1.3.2`) and add a `CHANGELOG.md` entry.
+2. Run `./acm-release/release.sh`. It builds and signs the package.
+3. Run `./acm-release/publish.sh`. It re-verifies the signature and zip hash
+   and pushes the files to the `gh-pages` branch, which GitHub Pages serves.
+   If you host the files somewhere else instead, write that URL to
+   `/etc/acm/update-url` on each desk once:
+   `echo https://<host>/<path> | sudo tee /etc/acm/update-url`.
+4. Verify `https://abdul-alim.github.io/admin-control-manager/latest.json`
+   shows the new version and that the downloaded zip's sha256 matches
+   `latest.json`.
 
 Files in the Pages site: `latest.json` (version, sha256, file), `latest.json.sig`
 (detached RSA-SHA256 signature), `acm-tool.zip`. The public key is shipped in
@@ -426,7 +428,8 @@ Host `ext.crx` and a three-line manifest:
 </gupdate>
 ```
 
-Cloudflare Pages works well for this and is free.
+GitHub Pages (this repository's release channel) or any static host works for
+this.
 
 Then in the tool's **Extensions** tab:
 

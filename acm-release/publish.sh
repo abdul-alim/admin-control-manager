@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# ---------------------------------------------------------------------------
+#  Publish the already-built, signed release to the gh-pages branch.
+#  GitHub Pages serves that branch at
+#      https://abdul-alim.github.io/admin-control-manager/
+#  which is what /etc/acm/update-url points at.
+#
+#      ./acm-release/release.sh     # build + sign first
+#      ./acm-release/publish.sh     # then publish
+#
+#  Safety: refuses to publish unless the manifest, signature and zip hash all
+#  verify and the manifest version matches acm/VERSION. Builds the commit with
+#  a throwaway index, so the working tree and current branch are untouched.
+# ---------------------------------------------------------------------------
+set -euo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(cd "$HERE/.." && pwd)"
+SITE="$HERE/site"
+PUB="$ROOT/acm/release-pub.pem"
+VERSION="$(tr -d '[:space:]' < "$ROOT/acm/VERSION")"
+BRANCH="${PAGES_BRANCH:-gh-pages}"
+REMOTE="${PAGES_REMOTE:-origin}"
+
+for f in latest.json latest.json.sig acm-tool.zip; do
+    [ -f "$SITE/$f" ] || { echo "missing $SITE/$f — run ./acm-release/release.sh first" >&2; exit 1; }
+done
+
+# --- verify the artifacts before anything leaves the machine -----------------
+openssl dgst -sha256 -verify "$PUB" -signature "$SITE/latest.json.sig" "$SITE/latest.json" >/dev/null \
+    || { echo "REFUSING: manifest signature does not verify" >&2; exit 1; }
+
+MV="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$SITE/latest.json")"
+MS="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["sha256"])' "$SITE/latest.json")"
+[ "$MV" = "$VERSION" ] || { echo "REFUSING: manifest version $MV != acm/VERSION $VERSION" >&2; exit 1; }
+ACTUAL="$(python3 - "$SITE/acm-tool.zip" <<'PY'
+import hashlib, sys
+h = hashlib.sha256()
+with open(sys.argv[1], "rb") as fh:
+    for chunk in iter(lambda: fh.read(1 << 20), b""):
+        h.update(chunk)
+print(h.hexdigest())
+PY
+)"
+[ "$ACTUAL" = "$MS" ] || { echo "REFUSING: zip hash $ACTUAL != signed manifest $MS" >&2; exit 1; }
+
+cd "$ROOT"
+git rev-parse --git-dir >/dev/null 2>&1 || { echo "not a git repository" >&2; exit 1; }
+git remote get-url "$REMOTE" >/dev/null 2>&1 || {
+    echo "no git remote '$REMOTE' — add one first, e.g." >&2
+    echo "  git remote add origin git@github.com:abdul-alim/admin-control-manager.git" >&2
+    exit 1
+}
+
+# --- build the commit off-branch --------------------------------------------
+TMPIDX="$(mktemp -d)/index"
+export GIT_INDEX_FILE="$TMPIDX"
+git read-tree --empty
+
+add_file() { # path-in-tree  path-on-disk  mode
+    local blob
+    blob="$(git hash-object -w "$2")"
+    git update-index --add --cacheinfo "$3,$blob,$1"
+}
+add_file latest.json               "$SITE/latest.json"     100644
+add_file latest.json.sig           "$SITE/latest.json.sig" 100644
+add_file acm-tool.zip              "$SITE/acm-tool.zip"    100644
+add_file ".nojekyll"               "/dev/null"             100644
+add_file "archive/${VERSION}/acm-tool.zip" "$SITE/acm-tool.zip" 100644
+
+TREE="$(git write-tree)"
+unset GIT_INDEX_FILE
+
+PARENT=()
+if git fetch --quiet "$REMOTE" "$BRANCH" 2>/dev/null; then
+    PARENT=(-p "$(git rev-parse FETCH_HEAD)")
+fi
+
+COMMIT="$(git commit-tree "$TREE" "${PARENT[@]}" -m "Publish ACM $VERSION")"
+git push --quiet "$REMOTE" "$COMMIT:refs/heads/$BRANCH"
+
+BASE="https://abdul-alim.github.io/admin-control-manager"
+echo "Published ACM $VERSION to $REMOTE/$BRANCH (commit ${COMMIT:0:12})"
+echo
+echo "Pages can take ~1 minute. Then verify from the repo root:"
+cat <<EOF
+  curl -fsSL $BASE/latest.json
+  curl -fsSL $BASE/latest.json.sig -o /tmp/latest.json.sig
+  curl -fsSL $BASE/latest.json -o /tmp/latest.json
+  openssl dgst -sha256 -verify acm/release-pub.pem \\
+      -signature /tmp/latest.json.sig /tmp/latest.json
+EOF
+echo
+echo "Note: GitHub Pages must be enabled once for branch '$BRANCH' (Settings -> Pages)."

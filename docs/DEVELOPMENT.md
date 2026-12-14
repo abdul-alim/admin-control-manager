@@ -21,13 +21,15 @@ The GUI cannot be launched meaningfully on macOS without GTK; use
 ## Packaging and release
 
 ```bash
-# bump acm/VERSION first
+# bump acm/VERSION and CHANGELOG.md first
 ./acm-release/release.sh
+./acm-release/publish.sh
 ```
 
-This creates generated artifacts under `acm-release/` and repo-root
-`acm-tool.zip`; all are gitignored. See
-[`UPDATE-SYSTEM.md`](UPDATE-SYSTEM.md) for signing and Cloudflare publishing.
+`release.sh` creates generated artifacts under `acm-release/` and repo-root
+`acm-tool.zip`; all are gitignored on `main`. `publish.sh` verifies them and
+pushes `latest.json`, `latest.json.sig` and the zip to the `gh-pages` branch,
+which GitHub Pages serves. See [`UPDATE-SYSTEM.md`](UPDATE-SYSTEM.md).
 Never commit `acm-release/keys/`.
 
 ## Changing behavior

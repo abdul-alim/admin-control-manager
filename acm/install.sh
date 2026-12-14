@@ -43,7 +43,7 @@ for f in ext-allow.txt ext-force.txt sw-allow.txt; do
     [ -e "/etc/acm/$f" ] || install -o root -g root -m 0644 /dev/null "/etc/acm/$f"
 done
 [ -e /etc/acm/update-url ] || install -o root -g root -m 0644 /dev/null /etc/acm/update-url
-[ -s /etc/acm/update-url ] || printf '%s\n' "https://acm-tool-ext.pages.dev" > /etc/acm/update-url
+[ -s /etc/acm/update-url ] || printf '%s\n' "https://abdul-alim.github.io/admin-control-manager" > /etc/acm/update-url
 chmod 0644 /etc/acm/update-url
 
 # pkexec refuses helpers that anyone but root can write; verify

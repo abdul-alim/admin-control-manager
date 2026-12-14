@@ -22,7 +22,7 @@ SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 VERSION_FILE="$SELF_DIR/VERSION"
 PUBKEY="$SELF_DIR/release-pub.pem"
 UPDATE_URL_FILE="$STATE_DIR/update-url"
-DEFAULT_UPDATE_BASE="https://acm-tool-ext.pages.dev"
+DEFAULT_UPDATE_BASE="https://abdul-alim.github.io/admin-control-manager"
 
 say() { echo "$*"; }
 log() { echo "$(date '+%F %T') $*" >> "$LOG" 2>/dev/null; }

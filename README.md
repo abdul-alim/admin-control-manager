@@ -3,13 +3,13 @@
 A GTK control panel for locking down small-office Ubuntu desktops that are used
 for browsing, with a signed self-update channel.
 
-Current version: **1.3.0**
+Current version: **1.3.1**
 
-> **Status:** source complete locally; the signed release website
-> `https://acm-tool-ext.pages.dev` is **not published yet**. The first install
-> of 1.3.0 (the version that ships the updater) still uses the manual
-> `unzip` + `sudo bash install.sh` step. After that, updates happen from the
-> GUI's **Check for updates** button.
+> **Status:** source complete; releases are served from GitHub Pages
+> (`https://abdul-alim.github.io/admin-control-manager/`, `gh-pages` branch).
+> The first install of 1.3.1 (the version that ships the updater) still uses
+> the manual `unzip` + `sudo bash install.sh` step. After that, updates happen
+> from the GUI's **Check for updates** button.
 
 ## Repository layout
 
@@ -27,7 +27,8 @@ admin-control-manager/
 ├── acm-release/
 │   ├── release.sh            # build + sign + package a release
 │   ├── site/                 # generated site files (ignored by git)
-│   ├── acm-site.zip          # generated Cloudflare Pages upload (ignored)
+│   ├── acm-site.zip          # generated all-in-one upload copy (ignored)
+│   ├── publish.sh            # verify + push a release to gh-pages
 │   └── keys/                 # PRIVATE signing key (ignored by git — never share)
 ├── docs/
 │   ├── ARCHITECTURE.md       # how the pieces fit together
@@ -63,16 +64,16 @@ the system Chrome policy.
   Gateway DoT), drift timer.
 - **Reports** — writes `/var/log/acm-report.txt` for auditing.
 - **Updates** — manual or GUI-triggered update from a signed manifest on
-  Cloudflare Pages.
+  GitHub Pages.
 
 ## Updating (day-to-day)
 
 Publish from a development Mac in the repo root:
 
-1. Bump `acm/VERSION`.
-2. Run `./acm-release/release.sh` (creates `acm-release/acm-site.zip`).
-3. Upload `acm-release/acm-site.zip` to Cloudflare Pages project
-   `acm-tool-ext` (Direct Upload → Production).
+1. Bump `acm/VERSION` and add a `CHANGELOG.md` entry.
+2. Run `./acm-release/release.sh` to build and sign.
+3. Run `./acm-release/publish.sh` to verify and push the `gh-pages` branch
+   (GitHub Pages serves it).
 4. On each desk: **Admin Control Manager → Check for updates**.
 
 See [`docs/UPDATE-SYSTEM.md`](docs/UPDATE-SYSTEM.md) for the full process,
