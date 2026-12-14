@@ -71,12 +71,12 @@ add_file "archive/${VERSION}/acm-tool.zip" "$SITE/acm-tool.zip" 100644
 TREE="$(git write-tree)"
 unset GIT_INDEX_FILE
 
-PARENT=()
+# bash 3.2 on macOS chokes on empty "${arr[@]}" under set -u, so branch instead
 if git fetch --quiet "$REMOTE" "$BRANCH" 2>/dev/null; then
-    PARENT=(-p "$(git rev-parse FETCH_HEAD)")
+    COMMIT="$(git commit-tree "$TREE" -p "$(git rev-parse FETCH_HEAD)" -m "Publish ACM $VERSION")"
+else
+    COMMIT="$(git commit-tree "$TREE" -m "Publish ACM $VERSION")"
 fi
-
-COMMIT="$(git commit-tree "$TREE" "${PARENT[@]}" -m "Publish ACM $VERSION")"
 git push --quiet "$REMOTE" "$COMMIT:refs/heads/$BRANCH"
 
 BASE="https://abdul-alim.github.io/admin-control-manager"
