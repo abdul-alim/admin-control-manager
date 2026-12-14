@@ -6,7 +6,7 @@ Read this first when picking up the project in a new session. Then read
 
 ## Current state
 
-- **Version:** `1.3.4` (`acm/VERSION`).
+- **Version:** `1.3.5` (`acm/VERSION`).
 - **Code:** ACM GTK control panel + root helper + installer complete in this
   repo. Earlier features include Google Chrome download-level dropdown
   (`DownloadRestrictions` 0–3), account controls, USB policy, DNS, extension
@@ -31,8 +31,8 @@ Read this first when picking up the project in a new session. Then read
   - `acm-release/site/latest.json.sig`
   - `acm-release/site/acm-tool.zip`
   - `acm-release/acm-site.zip`
-  - latest package SHA-256 on 2026-12-14 (1.3.4):
-    `6569b05c05c06aa336eb4b720d7d55749230553d8706b398b66cdea9c8b7a281`
+  - latest package SHA-256 on 2026-12-14 (1.3.5):
+    `71d6b074eaf30777e00def55ba7afcf1444011710090e0a8d35782e205058128`
     (rebuild after any further change; `publish.sh` recomputes and checks it).
 - **Private key:** `acm-release/keys/acm-release-key.pem` exists locally,
   mode 0600, **gitignored**. Do not commit, print, or share. Back it up
@@ -62,7 +62,7 @@ Read this first when picking up the project in a new session. Then read
 
 ## Not done yet / open items
 
-1. **Bootstrap one desk with 1.3.4, then exercise the updater there.**
+1. **Bootstrap one desk with 1.3.5, then exercise the updater there.**
    - One-liner: `curl -fsSL https://abdul-alim.github.io/admin-control-manager/get.sh | sudo bash`
      (manual `unzip` + `sudo bash install.sh` is the offline fallback).
    - Run `sudo /usr/local/lib/acm/acm-helper update-check` (expect "Already up

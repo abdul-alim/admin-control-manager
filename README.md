@@ -3,7 +3,7 @@
 A GTK control panel for locking down small-office Ubuntu desktops that are used
 for browsing, with a signed self-update channel.
 
-Current version: **1.3.4**
+Current version: **1.3.5**
 
 > **Status:** source complete; releases are served from GitHub Pages
 > (`https://abdul-alim.github.io/admin-control-manager/`, `gh-pages` branch).

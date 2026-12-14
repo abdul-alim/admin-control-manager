@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.5 — 2026-12-14
+
+- **Fix: the app did not start on Ubuntu 24.04** — `RepositoryError: Requiring
+  namespace 'Gdk' version '3.0', but '4.0' is already loaded`. 1.3.4 imported
+  `Gdk` for the stylesheet but only pinned `Gtk` to 3.0, so the importer pulled
+  GTK4's typelib. `gi.require_version("Gdk", "3.0")` is now called next to the
+  `Gtk` pin.
+
 ## 1.3.4 — 2026-12-14
 
 - Overview redesign, after the first real-desk screenshot:
