@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.3.3 — 2026-12-14
+
+- One-line installer, nvm-style:
+  `curl -fsSL https://abdul-alim.github.io/admin-control-manager/get.sh | sudo bash`
+  - `acm-release/get.sh` fetches the manifest, verifies it against an **embedded**
+    copy of the public key, checks the package SHA-256, extracts, and runs
+    `install.sh`. Nothing is executed before both checks pass.
+  - `publish.sh` ships `get.sh` and refuses to publish if its embedded key
+    drifts from `acm/release-pub.pem`.
+- Manual `unzip` + `sudo bash install.sh` still works and is still the fallback.
+
 ## 1.3.2 — 2026-12-14
 
 - Fix `update-check`/`self-update` printing `T: unbound variable` from their

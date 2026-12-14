@@ -6,7 +6,7 @@ Read this first when picking up the project in a new session. Then read
 
 ## Current state
 
-- **Version:** `1.3.2` (`acm/VERSION`).
+- **Version:** `1.3.3` (`acm/VERSION`).
 - **Code:** ACM GTK control panel + root helper + installer complete in this
   repo. Earlier features include Google Chrome download-level dropdown
   (`DownloadRestrictions` 0–3), account controls, USB policy, DNS, extension
@@ -31,8 +31,8 @@ Read this first when picking up the project in a new session. Then read
   - `acm-release/site/latest.json.sig`
   - `acm-release/site/acm-tool.zip`
   - `acm-release/acm-site.zip`
-  - latest package SHA-256 on 2026-12-14 (1.3.2):
-    `58807a0091c4c9046340013b9f531f2e153b3640a1f6c41840fe9836eff6c5d5`
+  - latest package SHA-256 on 2026-12-14 (1.3.3):
+    `0771ea89cf5bbf2eabb2cce77a4c7dc488dbe72095af8adc2878092c35b471ad`
     (rebuild after any further change; `publish.sh` recomputes and checks it).
 - **Private key:** `acm-release/keys/acm-release-key.pem` exists locally,
   mode 0600, **gitignored**. Do not commit, print, or share. Back it up
@@ -62,13 +62,16 @@ Read this first when picking up the project in a new session. Then read
 
 ## Not done yet / open items
 
-1. **Bootstrap one desk manually with 1.3.2, then exercise the updater there.**
-   - Copy/unzip `acm-tool.zip` and run `sudo bash install.sh`.
+1. **Bootstrap one desk with 1.3.3, then exercise the updater there.**
+   - One-liner: `curl -fsSL https://abdul-alim.github.io/admin-control-manager/get.sh | sudo bash`
+     (manual `unzip` + `sudo bash install.sh` is the offline fallback).
    - Run `sudo /usr/local/lib/acm/acm-helper update-check` (expect "Already up
      to date.") and a real `self-update` from a lower version; confirm
      `/usr/local/lib/acm` is replaced cleanly and `/etc/acm` is untouched.
    - This is the part the live site does not prove: the site verifies, but no
      root-run updater has touched a real Ubuntu install yet.
+   - `get.sh` has only been tested against a local HTTP fixture, never by a
+     real desktop; the first run on Ubuntu is also the first real test of it.
    - Never let a desk keep a build that predates 1.3.1 (old Cloudflare URL) or a
      1.3.1 build (the `T: unbound variable` trap bug).
 2. **Test on real Ubuntu desktop/VM.**

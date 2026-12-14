@@ -11,6 +11,15 @@ can verify at a glance.
 
 ## Install
 
+One line. It downloads the latest signed release, verifies its signature and
+SHA-256 before running anything, then installs:
+
+```bash
+curl -fsSL https://abdul-alim.github.io/admin-control-manager/get.sh | sudo bash
+```
+
+Offline or air-gapped alternative — copy `acm-tool.zip` over first:
+
 ```bash
 unzip acm-tool.zip && cd acm
 sudo bash install.sh

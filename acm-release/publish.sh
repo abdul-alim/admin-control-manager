@@ -25,6 +25,7 @@ REMOTE="${PAGES_REMOTE:-origin}"
 for f in latest.json latest.json.sig acm-tool.zip; do
     [ -f "$SITE/$f" ] || { echo "missing $SITE/$f — run ./acm-release/release.sh first" >&2; exit 1; }
 done
+[ -f "$HERE/get.sh" ] || { echo "missing $HERE/get.sh" >&2; exit 1; }
 
 # --- verify the artifacts before anything leaves the machine -----------------
 openssl dgst -sha256 -verify "$PUB" -signature "$SITE/latest.json.sig" "$SITE/latest.json" >/dev/null \
@@ -43,6 +44,19 @@ print(h.hexdigest())
 PY
 )"
 [ "$ACTUAL" = "$MS" ] || { echo "REFUSING: zip hash $ACTUAL != signed manifest $MS" >&2; exit 1; }
+
+# get.sh pins the public key inline so verification works before anything is
+# downloaded; a stale copy after key rotation would break every fresh install.
+python3 - "$HERE/get.sh" "$PUB" <<'PY' || exit 1
+import sys, re
+script = open(sys.argv[1], encoding="utf-8").read()
+pem = open(sys.argv[2], encoding="utf-8").read().strip()
+m = re.search(r"<<'PEM'\n(.*?)\nPEM", script, re.S)
+if not m:
+    raise SystemExit("REFUSING: get.sh has no embedded PEM block")
+if m.group(1).strip() != pem:
+    raise SystemExit("REFUSING: get.sh embedded key does not match acm/release-pub.pem")
+PY
 
 cd "$ROOT"
 git rev-parse --git-dir >/dev/null 2>&1 || { echo "not a git repository" >&2; exit 1; }
@@ -70,6 +84,7 @@ add_file() { # path-in-tree  path-on-disk  mode
     blob="$(git hash-object -w "$2")"
     git update-index --add --cacheinfo "$3,$blob,$1"
 }
+add_file get.sh                    "$HERE/get.sh"          100755
 add_file latest.json               "$SITE/latest.json"     100644
 add_file latest.json.sig           "$SITE/latest.json.sig" 100644
 add_file acm-tool.zip              "$SITE/acm-tool.zip"    100644

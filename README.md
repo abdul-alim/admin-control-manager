@@ -3,13 +3,12 @@
 A GTK control panel for locking down small-office Ubuntu desktops that are used
 for browsing, with a signed self-update channel.
 
-Current version: **1.3.2**
+Current version: **1.3.3**
 
 > **Status:** source complete; releases are served from GitHub Pages
 > (`https://abdul-alim.github.io/admin-control-manager/`, `gh-pages` branch).
-> The first install of 1.3.2 (the version that ships the updater) still uses
-> the manual `unzip` + `sudo bash install.sh` step. After that, updates happen
-> from the GUI's **Check for updates** button.
+> Install once with the one-liner in *Quick install*; after that, updates
+> happen from the GUI's **Check for updates** button.
 
 ## Repository layout
 
@@ -29,6 +28,7 @@ admin-control-manager/
 │   ├── site/                 # generated site files (ignored by git)
 │   ├── acm-site.zip          # generated all-in-one upload copy (ignored)
 │   ├── publish.sh            # verify + push a release to gh-pages
+│   ├── get.sh                # served one-line installer (ships on gh-pages)
 │   └── keys/                 # PRIVATE signing key (ignored by git — never share)
 ├── docs/
 │   ├── ARCHITECTURE.md       # how the pieces fit together
@@ -45,10 +45,15 @@ continuing the project in another session.
 
 ## Quick install (Ubuntu Desktop)
 
+One line — it downloads the latest signed release, verifies the signature and
+package hash, then installs:
+
 ```bash
-unzip acm-tool.zip && cd acm
-sudo bash install.sh
+curl -fsSL https://abdul-alim.github.io/admin-control-manager/get.sh | sudo bash
 ```
+
+Read it first if you prefer: `curl -fsSL https://abdul-alim.github.io/admin-control-manager/get.sh | less`.
+Offline fallback: `unzip acm-tool.zip && cd acm && sudo bash install.sh`.
 
 Requires a recent Ubuntu LTS desktop (`install.sh` installs `python3-gi` and
 GTK3 if missing). Use Chrome from the **.deb**, not the snap — the snap ignores

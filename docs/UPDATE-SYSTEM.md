@@ -85,8 +85,9 @@ Every release after that:
 ```
 
 `publish.sh` refuses to run unless the manifest signature verifies, the
-manifest version equals `acm/VERSION`, and the zip hash equals the signed
-`sha256`. It builds the commit with a throwaway index, so your working tree and
+manifest version equals `acm/VERSION`, the zip hash equals the signed
+`sha256`, and the public key embedded in `get.sh` still matches
+`acm/release-pub.pem` (a stale embedded key would break every fresh install). It builds the commit with a throwaway index, so your working tree and
 current branch are untouched, and it keeps old packages under
 `archive/<version>/` on `gh-pages`.
 
@@ -145,8 +146,12 @@ sudo /usr/local/lib/acm/acm-helper self-update
 
 ## Bootstrap and rollback
 
-- The one-time install of 1.3.2 must still use the old manual install
-  (`unzip` + `sudo bash install.sh`). After that, updates are in-place.
+- One-line bootstrap, verifying before anything runs:
+  `curl -fsSL https://abdul-alim.github.io/admin-control-manager/get.sh | sudo bash`
+  — `get.sh` verifies the manifest against an embedded copy of the public key
+  and the package SHA-256, then runs `install.sh`. Manual
+  (`unzip` + `sudo bash install.sh`) still works offline. After the first
+  install, updates are in-place from the GUI.
 - If the release site is unreachable, check downloads fail harmlessly; the
   existing installation continues to work.
 - There is no downgrade path in the updater; to roll back, manually install an
