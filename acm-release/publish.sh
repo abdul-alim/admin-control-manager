@@ -55,7 +55,15 @@ git remote get-url "$REMOTE" >/dev/null 2>&1 || {
 # --- build the commit off-branch --------------------------------------------
 TMPIDX="$(mktemp -d)/index"
 export GIT_INDEX_FILE="$TMPIDX"
-git read-tree --empty
+# start from the current branch tip so archive/<version>/ accumulates instead of
+# being rebuilt from scratch; the live files are overwritten below anyway
+if git fetch --quiet "$REMOTE" "$BRANCH" 2>/dev/null; then
+    PARENT_SHA="$(git rev-parse FETCH_HEAD)"
+    git read-tree "$PARENT_SHA"
+else
+    PARENT_SHA=""
+    git read-tree --empty
+fi
 
 add_file() { # path-in-tree  path-on-disk  mode
     local blob
@@ -72,8 +80,8 @@ TREE="$(git write-tree)"
 unset GIT_INDEX_FILE
 
 # bash 3.2 on macOS chokes on empty "${arr[@]}" under set -u, so branch instead
-if git fetch --quiet "$REMOTE" "$BRANCH" 2>/dev/null; then
-    COMMIT="$(git commit-tree "$TREE" -p "$(git rev-parse FETCH_HEAD)" -m "Publish ACM $VERSION")"
+if [ -n "$PARENT_SHA" ]; then
+    COMMIT="$(git commit-tree "$TREE" -p "$PARENT_SHA" -m "Publish ACM $VERSION")"
 else
     COMMIT="$(git commit-tree "$TREE" -m "Publish ACM $VERSION")"
 fi
