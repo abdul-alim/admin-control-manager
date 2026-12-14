@@ -1,0 +1,22 @@
+#!/bin/sh
+# ---------------------------------------------------------------------------
+#  acm-askpass — graphical password prompt for the Admin Control Manager
+#
+#  sudo calls this via SUDO_ASKPASS when the tool needs to elevate. It prints
+#  the password on stdout, which is what sudo expects.
+# ---------------------------------------------------------------------------
+
+if command -v zenity >/dev/null 2>&1; then
+    exec zenity --password --title="Admin Control Manager" --timeout=60
+fi
+
+if command -v kdialog >/dev/null 2>&1; then
+    exec kdialog --password "Admin Control Manager — enter your password"
+fi
+
+if command -v yad >/dev/null 2>&1; then
+    exec yad --entry --hide-text --title="Admin Control Manager"
+fi
+
+echo "acm-askpass: no graphical password prompt found (install zenity)" >&2
+exit 1

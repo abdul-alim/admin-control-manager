@@ -1,0 +1,1038 @@
+#!/bin/bash
+# ---------------------------------------------------------------------------
+#  acm-helper — privileged actions for the Admin Control Manager
+#  Runs as root, invoked by the GUI through pkexec.
+#
+#  Install to: /usr/local/lib/acm/acm-helper   (root:root, 0755)
+# ---------------------------------------------------------------------------
+
+set -u
+
+CHROME_DIR="/etc/opt/chrome/policies/managed"
+FF_DIR="/etc/firefox/policies"
+UDISKS_CONF="/etc/udisks2/mount_options.conf"
+STATE_DIR="/etc/acm"
+EXT_ALLOW="$STATE_DIR/ext-allow.txt"
+EXT_FORCE="$STATE_DIR/ext-force.txt"
+SW_ALLOW="$STATE_DIR/sw-allow.txt"
+DL_LEVEL="$STATE_DIR/download-level"
+LOG="/var/log/acm.log"
+RESOLVED_CONF="/etc/systemd/resolved.conf.d/90-acm-dns.conf"
+SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+VERSION_FILE="$SELF_DIR/VERSION"
+PUBKEY="$SELF_DIR/release-pub.pem"
+UPDATE_URL_FILE="$STATE_DIR/update-url"
+DEFAULT_UPDATE_BASE="https://acm-tool-ext.pages.dev"
+
+say() { echo "$*"; }
+log() { echo "$(date '+%F %T') $*" >> "$LOG" 2>/dev/null; }
+
+need_root() {
+    if [ "$(id -u)" -ne 0 ]; then
+        echo "ERROR: must run as root (use the GUI, it elevates via pkexec)"
+        exit 1
+    fi
+}
+
+ensure_state() {
+    mkdir -p "$STATE_DIR" || exit 1
+    chmod 0755 "$STATE_DIR"
+    for f in "$EXT_ALLOW" "$EXT_FORCE" "$SW_ALLOW"; do
+        [ -e "$f" ] || : > "$f"
+        chmod 0644 "$f"
+    done
+    [ -e "$DL_LEVEL" ] || printf '2\n' > "$DL_LEVEL"
+    chmod 0644 "$DL_LEVEL"
+    [ -e "$UPDATE_URL_FILE" ] || printf '%s\n' "$DEFAULT_UPDATE_BASE" > "$UPDATE_URL_FILE"
+    chmod 0644 "$UPDATE_URL_FILE"
+    # seed the defaults ONCE as force-installed: Chrome downloads and installs
+    # these by itself, and the user cannot remove them.
+    if [ ! -s "$EXT_FORCE" ]; then
+        CWS_URL="https://clients2.google.com/service/update2/crx"
+        printf '# Defaults — auto-installed by policy. Remove a line to stop installing it.\n' > "$EXT_FORCE"
+        printf 'ddkjiahejlhfcafbddmgiahcphecmpfh|%s\n' "$CWS_URL" >> "$EXT_FORCE"   # uBlock Origin Lite
+        printf 'igkpcodhieompeloncfnbekccinhapdb|%s\n' "$CWS_URL" >> "$EXT_FORCE"   # Zoho Vault
+        printf 'dmlmcpcjndojhbflolmdgfpojnjfdlbj|%s\n' "$CWS_URL" >> "$EXT_FORCE"   # Zoho Annotator
+        printf 'aapbdbdomjkkjkaonfhkkikfgjllcleb|%s\n' "$CWS_URL" >> "$EXT_FORCE"   # Google Translate
+        printf '# in-house extension, served from Cloudflare Pages\n' >> "$EXT_FORCE"
+        printf 'inpchnfcngecfdcaalcfnpokeacahdpe|https://booking-helper-ext.pages.dev/update.xml\n' >> "$EXT_FORCE"
+    fi
+}
+
+# block or allow USB mass storage (pendrives). 1 = blocked.
+# Three layers, because a blacklist alone only affects FUTURE driver loads:
+#   1. modprobe blacklist  — the driver cannot load after a reboot
+#   2. udev rule           — udisks2 ignores the device, so it never appears
+#   3. unmount + power-off — anything already mounted is removed now
+usb_write() {
+    BLOCKED="$1"
+    CONF="/etc/modprobe.d/acm-usb-storage.conf"
+    RULE="/etc/udev/rules.d/99-acm-usb-block.rules"
+    mkdir -p "$(dirname "$UDISKS_CONF")" || return 1
+
+    if [ "$BLOCKED" = "1" ]; then
+        cat > "$CONF" <<'MOD'
+# Managed by Admin Control Manager — USB mass storage blocked.
+blacklist usb-storage
+blacklist uas
+install usb-storage /bin/true
+install uas /bin/true
+MOD
+
+        cat > "$RULE" <<'RULE'
+# Managed by Admin Control Manager — hide USB mass storage from the desktop.
+# UDISKS_IGNORE stops udisks2 (and therefore Files) from showing the device.
+ACTION=="add|change", SUBSYSTEM=="block", SUBSYSTEMS=="usb", ENV{UDISKS_IGNORE}="1", ENV{UDISKS_AUTO}="0"
+# Refuse authorisation for storage-only USB devices as they appear.
+ACTION=="add", SUBSYSTEMS=="usb", DRIVERS=="usb-storage", ATTR{authorized}="0"
+RULE
+
+        say "Unmounting and powering off any USB storage already attached..."
+        for part in $(lsblk -rno NAME,TRAN,MOUNTPOINT | awk '$2=="usb" && $3!="" {print $1}'); do
+            umount "/dev/$part" 2>/dev/null || \
+                udisksctl unmount -b "/dev/$part" --no-user-interaction 2>/dev/null || true
+            say "  unmounted /dev/$part"
+        done
+        for disk in $(lsblk -rno NAME,TRAN,TYPE | awk '$2=="usb" && $3=="disk" {print $1}'); do
+            udisksctl power-off -b "/dev/$disk" --no-user-interaction 2>/dev/null || true
+            say "  powered off /dev/$disk"
+        done
+
+        modprobe -r usb_storage 2>/dev/null || true
+        modprobe -r uas 2>/dev/null || true
+        udevadm control --reload-rules 2>/dev/null || true
+        udevadm trigger 2>/dev/null || true
+
+        cat > "$UDISKS_CONF" <<'CONF'
+[defaults]
+# Belt and braces: even if a stick mounts, nothing runs from it.
+allow=exec,noexec,nosuid,nodev,uid=,gid=
+defaults=noexec,nosuid,nodev
+CONF
+
+    else
+        rm -f "$CONF" "$RULE"
+        modprobe usb-storage 2>/dev/null || true
+        udevadm control --reload-rules 2>/dev/null || true
+        udevadm trigger 2>/dev/null || true
+        cat > "$UDISKS_CONF" <<'CONF'
+[defaults]
+# Managed by Admin Control Manager — USB storage ALLOWED (temporary).
+allow=exec,noexec,nosuid,nodev,uid=,gid=
+CONF
+    fi
+
+    systemctl restart udisks2 2>/dev/null
+    return 0
+}
+
+# rename a user account and everything that carries the old name
+do_rename() {
+    OLD="$1"
+    NEW="$2"
+    say "Renaming '$OLD' -> '$NEW'"
+    if ! usermod -l "$NEW" "$OLD"; then
+        say "ERROR: usermod failed"
+        return 1
+    fi
+    if getent group "$OLD" >/dev/null 2>&1; then
+        groupmod -n "$NEW" "$OLD" 2>/dev/null || say "  (group rename skipped)"
+    fi
+    if ! usermod -d "/home/$NEW" -m "$NEW"; then
+        say "ERROR: home directory move failed"
+        return 1
+    fi
+    AS="/var/lib/AccountsService/users"
+    [ -f "$AS/$OLD" ] && mv -f "$AS/$OLD" "$AS/$NEW" && say "  greeter record moved"
+    [ -f "/var/spool/cron/crontabs/$OLD" ] && mv -f "/var/spool/cron/crontabs/$OLD" \
+        "/var/spool/cron/crontabs/$NEW" && say "  crontab moved"
+    [ -f "/var/mail/$OLD" ] && mv -f "/var/mail/$OLD" "/var/mail/$NEW" && say "  mail spool moved"
+    say ""
+    say "Done. The account is now:"
+    id "$NEW"
+    log "renamed $OLD -> $NEW"
+    return 0
+}
+
+# show the current resolver state (read-only, safe to run unprivileged)
+dns_show() {
+    echo "== managed config"
+    if [ -f "$RESOLVED_CONF" ]; then
+        cat "$RESOLVED_CONF"
+    else
+        echo "absent (using DHCP / router DNS)"
+    fi
+    echo
+    echo "== current resolver"
+    resolvectl status 2>/dev/null | sed -n '1,25p'
+    echo
+    if resolvectl status 2>/dev/null | grep -q '+DNSOverTLS'; then
+        echo "DNS over TLS: ACTIVE"
+    else
+        echo "DNS over TLS: not active"
+    fi
+}
+
+# rebuild the Chrome policy from the state files
+policy_rebuild() {
+    ensure_state
+    mkdir -p "$CHROME_DIR" || { echo "cannot create $CHROME_DIR"; return 1; }
+    python3 - "$CHROME_DIR/office.json" "$DL_LEVEL" <<'PY'
+import json, sys
+
+def lines(path):
+    try:
+        out = []
+        for ln in open(path, encoding="utf-8"):
+            ln = ln.strip()
+            if ln and not ln.startswith("#"):
+                out.append(ln.split()[0])
+        return out
+    except OSError:
+        return []
+
+allow = lines("/etc/acm/ext-allow.txt")
+force = {}
+for ln in lines("/etc/acm/ext-force.txt"):
+    if "|" in ln:
+        i, u = ln.split("|", 1)
+        force[i.strip()] = u.strip()
+
+settings = {"*": {"installation_mode": "blocked"}}
+for i in allow:
+    settings[i] = {"installation_mode": "allowed"}
+for i, u in force.items():
+    settings[i] = {"installation_mode": "force_installed", "update_url": u}
+
+# 0 = no restrictions, 1 = block dangerous, 2 = block dangerous + potentially
+# dangerous (Chrome's default for this tool), 3 = block all downloads
+try:
+    dl_level = int(open(sys.argv[2], encoding="utf-8").read().strip() or "2")
+except (OSError, ValueError):
+    dl_level = 2
+if dl_level not in (0, 1, 2, 3):
+    dl_level = 2
+
+policy = {
+    "PasswordManagerEnabled": False,
+    "SyncDisabled": True,
+    "BrowserSignin": 0,
+    "BlockExternalExtensions": True,
+    # browsers must use the OS resolver (systemd-resolved -> DoT), never their own DoH
+    "DnsOverHttpsMode": "off",
+    "BuiltInDnsClientEnabled": False,
+    "DownloadRestrictions": dl_level,
+    "ExtensionSettings": settings,
+    "ExtensionInstallAllowlist": sorted(set(list(allow) + list(force))),
+    "ExtensionInstallForcelist": [f"{i};{u}" for i, u in force.items()],
+}
+
+with open(sys.argv[1], "w", encoding="utf-8") as fh:
+    json.dump(policy, fh, indent=2)
+    fh.write("\n")
+print(json.dumps(policy, indent=2))
+PY
+    log "policy rebuilt"
+}
+
+# ---------------------------------------------------------------- self-update
+update_base() {
+    B="$(head -n1 "$UPDATE_URL_FILE" 2>/dev/null | tr -d '[:space:]')"
+    [ -n "$B" ] || B="$DEFAULT_UPDATE_BASE"
+    printf '%s\n' "${B%/}"
+}
+
+acm_version() {
+    tr -d '[:space:]' < "$VERSION_FILE" 2>/dev/null || printf '0'
+}
+
+version_newer() {
+    # exit 0 when $1 is newer than $2
+    python3 - "$1" "$2" <<'PY'
+import re, sys
+def key(v):
+    parts = re.findall(r'\d+', v)
+    return tuple(int(x) for x in parts) if parts else (0,)
+sys.exit(0 if key(sys.argv[1]) > key(sys.argv[2]) else 1)
+PY
+}
+
+fetch_update_manifest() {
+    # $1 = temp dir; prints "<version> <sha256> <file>"
+    local T="$1" BASE
+    BASE="$(update_base)"
+    command -v curl >/dev/null 2>&1 || { echo "ERROR: curl is required for updates" >&2; return 1; }
+    command -v openssl >/dev/null 2>&1 || { echo "ERROR: openssl is required for updates" >&2; return 1; }
+    [ -f "$PUBKEY" ] || { echo "ERROR: update public key missing: $PUBKEY" >&2; return 1; }
+    curl -fsSL --retry 2 --connect-timeout 10 --max-time 30 -o "$T/latest.json" "$BASE/latest.json" >/dev/null || { echo "ERROR: could not reach $BASE/latest.json" >&2; return 1; }
+    curl -fsSL --retry 2 --connect-timeout 10 --max-time 30 -o "$T/latest.json.sig" "$BASE/latest.json.sig" >/dev/null || { echo "ERROR: could not reach $BASE/latest.json.sig" >&2; return 1; }
+    if ! openssl dgst -sha256 -verify "$PUBKEY" -signature "$T/latest.json.sig" "$T/latest.json" >/dev/null 2>&1; then
+        echo "ERROR: update manifest is not signed by the ACM release key — refusing." >&2
+        return 1
+    fi
+    python3 - "$T/latest.json" <<'PY'
+import json, sys
+try:
+    d = json.load(open(sys.argv[1], encoding="utf-8"))
+except Exception as exc:
+    raise SystemExit("ERROR: bad manifest: %s" % exc)
+v = str(d.get("version", ""))
+sha = str(d.get("sha256", "")).lower()
+fn = str(d.get("file", "acm-tool.zip"))
+if not v or not sha or len(sha) != 64 or any(c not in "0123456789abcdef" for c in sha):
+    raise SystemExit("ERROR: malformed manifest")
+if not fn or "/" in fn or "\\\\" in fn or fn.startswith("."):
+    raise SystemExit("ERROR: bad file name in manifest")
+print(v, sha, fn)
+PY
+}
+
+do_update_check() {
+    local T LINE
+    T="$(mktemp -d)" || exit 1
+    trap 'rm -rf "$T"' EXIT
+    LINE="$(fetch_update_manifest "$T")" || { say "Update check failed."; exit 1; }
+    read -r NEW_VER NEW_SHA NEW_FILE <<< "$LINE"
+    CUR="$(acm_version)"
+    say "Installed ACM version: ${CUR:-unknown}"
+    say "Available version:     $NEW_VER"
+    if version_newer "$NEW_VER" "$CUR"; then
+        say "UPDATE_AVAILABLE current=$CUR latest=$NEW_VER"
+    else
+        say "Already up to date."
+    fi
+}
+
+self_update_action() {
+    local T LINE BASE GOT INST
+    CUR="$(acm_version)"
+    T="$(mktemp -d)" || exit 1
+    trap 'rm -rf "$T"' EXIT
+    LINE="$(fetch_update_manifest "$T")" || { say "Update failed."; exit 1; }
+    read -r NEW_VER NEW_SHA NEW_FILE <<< "$LINE"
+    say "Installed: $CUR"
+    say "Available: $NEW_VER"
+    if ! version_newer "$NEW_VER" "$CUR"; then
+        say "Already up to date."
+        return 0
+    fi
+    BASE="$(update_base)"
+    say "Downloading $BASE/$NEW_FILE ..."
+    curl -fsSL --retry 2 --connect-timeout 15 --max-time 180 -o "$T/$NEW_FILE" "$BASE/$NEW_FILE" || { say "ERROR: download failed"; return 1; }
+    GOT="$(python3 - "$T/$NEW_FILE" <<'PY'
+import hashlib, sys
+h = hashlib.sha256()
+with open(sys.argv[1], "rb") as fh:
+    for chunk in iter(lambda: fh.read(1 << 20), b""):
+        h.update(chunk)
+print(h.hexdigest())
+PY
+)"
+    if [ "$GOT" != "$NEW_SHA" ]; then
+        say "ERROR: checksum mismatch — downloaded file is not the signed release. Refusing to install."
+        return 1
+    fi
+    mkdir -p "$T/pkg"
+    if command -v unzip >/dev/null 2>&1; then
+        unzip -q "$T/$NEW_FILE" -d "$T/pkg" || { say "ERROR: unzip failed"; return 1; }
+    else
+        python3 -m zipfile -e "$T/$NEW_FILE" "$T/pkg" || { say "ERROR: unzip failed"; return 1; }
+    fi
+    INST="$(find "$T/pkg" -maxdepth 2 -type f -name install.sh | head -n1)"
+    [ -n "$INST" ] || { say "ERROR: install.sh not found in the package"; return 1; }
+    say "Installing $NEW_VER ..."
+    if ! bash "$INST"; then
+        say "ERROR: installer failed."
+        return 1
+    fi
+    say "Updated to $NEW_VER. Restart Admin Control Manager to load the new version."
+    log "self-update: $CUR -> $NEW_VER"
+}
+
+case "${1:-}" in
+
+# ---------------------------------------------------------------- updates
+update-check)
+    need_root
+    ensure_state >/dev/null 2>&1 || true
+    do_update_check
+    ;;
+
+self-update)
+    need_root
+    ensure_state >/dev/null 2>&1 || true
+    self_update_action
+    ;;
+
+# ---------------------------------------------------------------- policy
+chrome-policy)
+    need_root
+    say "Rebuilding Chrome policy from the approved list..."
+    policy_rebuild
+    say ""
+    say "Note: unpacked (developer mode) extensions are not governed by this policy."
+    ;;
+
+download-level)
+    need_root
+    ensure_state
+    LVL="${2:-}"
+    if [ -z "$LVL" ]; then
+        cat "$DL_LEVEL" 2>/dev/null || echo 2
+        exit 0
+    fi
+    case "$LVL" in
+        0|1|2|3) ;;
+        *) echo "ERROR: level must be 0 (allow all), 1 (block dangerous), 2 (block dangerous + potentially dangerous) or 3 (block all)"; exit 1 ;;
+    esac
+    printf '%s\n' "$LVL" > "$DL_LEVEL"
+    chmod 0644 "$DL_LEVEL"
+    policy_rebuild > /dev/null || exit 1
+    case "$LVL" in
+        0) say "Chrome downloads: no restrictions — all downloads allowed." ;;
+        1) say "Chrome downloads: dangerous downloads are blocked." ;;
+        2) say "Chrome downloads: dangerous and potentially dangerous downloads are blocked." ;;
+        3) say "Chrome downloads: all downloads are blocked." ;;
+    esac
+    say "Restart Chrome to apply."
+    log "download level set to $LVL"
+    ;;
+
+firefox-policy)
+    need_root
+    mkdir -p "$FF_DIR" || exit 1
+    cat > "$FF_DIR/policies.json" <<'JSON'
+{
+  "policies": {
+    "PasswordManagerEnabled": false,
+    "DisableFirefoxAccounts": true,
+    "DNSOverHTTPS": { "Enabled": false, "Locked": true },
+    "Extensions": { "InstallationMode": "blocked" }
+  }
+}
+JSON
+    say "Firefox policy written."
+    log "firefox policy written"
+    ;;
+
+# ---------------------------------------------------------------- extensions
+ext-defaults)
+    need_root
+    ensure_state
+    CWS_URL="https://clients2.google.com/service/update2/crx"
+    for id in ddkjiahejlhfcafbddmgiahcphecmpfh igkpcodhieompeloncfnbekccinhapdb \
+              dmlmcpcjndojhbflolmdgfpojnjfdlbj aapbdbdomjkkjkaonfhkkikfgjllcleb; do
+        grep -q "^${id}|" "$EXT_FORCE" 2>/dev/null || \
+            printf '%s|%s\n' "$id" "$CWS_URL" >> "$EXT_FORCE"
+    done
+    grep -q "^inpchnfcngecfdcaalcfnpokeacahdpe|" "$EXT_FORCE" 2>/dev/null || \
+        printf '%s|%s\n' "inpchnfcngecfdcaalcfnpokeacahdpe" \
+        "https://booking-helper-ext.pages.dev/update.xml" >> "$EXT_FORCE"
+
+    say "Auto-installed on every machine with this policy:"
+    grep -v '^#' "$EXT_FORCE" | cut -d'|' -f1 | sed 's/^/  /'
+    policy_rebuild > /dev/null
+    say ""
+    say "Restart Chrome; it downloads them on first launch and greys them out."
+    log "ext defaults applied"
+    ;;
+
+ext-state)
+    ensure_state
+    say "== allowed"
+    cat "$EXT_ALLOW"
+    say "== force-installed"
+    cat "$EXT_FORCE"
+    ;;
+
+ext-allow)
+    need_root
+    ID="${2:-}"
+    [ -n "$ID" ] || { echo "ERROR: no extension id"; exit 1; }
+    ensure_state
+    grep -qx "$ID" "$EXT_ALLOW" 2>/dev/null || echo "$ID" >> "$EXT_ALLOW"
+    say "Allowed: $ID"
+    policy_rebuild > /dev/null
+    log "ext allowed $ID"
+    ;;
+
+ext-deny)
+    need_root
+    ID="${2:-}"
+    [ -n "$ID" ] || { echo "ERROR: no extension id"; exit 1; }
+    ensure_state
+    sed -i "\|^$ID$|d" "$EXT_ALLOW" 2>/dev/null
+    sed -i "\|^$ID|d" "$EXT_FORCE" 2>/dev/null
+    say "Removed: $ID"
+    policy_rebuild > /dev/null
+    log "ext denied $ID"
+    ;;
+
+ext-force)
+    need_root
+    ID="${2:-}"; URL="${3:-}"
+    [ -n "$ID" ] && [ -n "$URL" ] || { echo "ERROR: need id and update url"; exit 1; }
+    ensure_state
+    sed -i "\|^$ID|d" "$EXT_FORCE" 2>/dev/null
+    echo "$ID|$URL" >> "$EXT_FORCE"
+    say "Force-installed: $ID  <- $URL"
+    policy_rebuild > /dev/null
+    log "ext force $ID $URL"
+    ;;
+
+# ---------------------------------------------------------------- software
+sw-state)
+    ensure_state
+    say "== approved packages"
+    cat "$SW_ALLOW"
+    ;;
+
+sw-allow)
+    need_root
+    PKG="${2:-}"
+    [ -n "$PKG" ] || { echo "ERROR: no package name"; exit 1; }
+    ensure_state
+    grep -qx "$PKG" "$SW_ALLOW" 2>/dev/null || echo "$PKG" >> "$SW_ALLOW"
+    say "Added to approved list: $PKG"
+    log "sw allow $PKG"
+    ;;
+
+sw-deny)
+    need_root
+    PKG="${2:-}"
+    [ -n "$PKG" ] || { echo "ERROR: no package name"; exit 1; }
+    ensure_state
+    sed -i "\|^$PKG$|d" "$SW_ALLOW" 2>/dev/null
+    say "Removed from approved list: $PKG"
+    log "sw deny $PKG"
+    ;;
+
+sw-install)
+    need_root
+    ensure_state
+    export DEBIAN_FRONTEND=noninteractive
+    mapfile -t PKGS < <(grep -v '^#' "$SW_ALLOW" | grep -v '^$')
+    if [ "${#PKGS[@]}" -eq 0 ]; then
+        say "Approved list is empty — nothing to install."
+        exit 0
+    fi
+    say "Installing ONLY approved packages:"
+    printf '  %s\n' "${PKGS[@]}"
+    apt-get install -y --no-install-recommends "${PKGS[@]}" 2>&1 | tail -20
+    say ""
+    say "Done. Anything not on the list was not installed."
+    log "sw-install ${PKGS[*]}"
+    ;;
+
+# ---------------------------------------------------------------- usb / downloads
+usb-block)
+    need_root
+    usb_write 1
+    say "Pendrives BLOCKED (usb-storage disabled)."
+    say "  Keyboards, mice, printers and scanners keep working."
+    say "  A stick already inserted will stop working once unplugged."
+    log "usb storage blocked"
+    ;;
+
+usb-allow)
+    need_root
+    usb_write 0
+    say "Pendrives ALLOWED. Anything plugged in will mount normally."
+    say "  This is meant to be temporary — block it again from the Overview tab."
+    log "usb storage allowed"
+    ;;
+
+usb-state)
+    if [ -f /etc/modprobe.d/acm-usb-storage.conf ]; then
+        echo "blocked"
+    else
+        echo "allowed"
+    fi
+    ;;
+
+# older names, kept so existing calls keep working
+usb-lock)
+    "$0" usb-block
+    ;;
+usb-unlock)
+    "$0" usb-allow
+    ;;
+usb-noexec)
+    "$0" usb-block
+    ;;
+
+downloads-noexec)
+    need_root
+    USER_NAME="${2:-}"
+    [ -n "$USER_NAME" ] || { echo "ERROR: no username"; exit 1; }
+    HOME_DIR="$(getent passwd "$USER_NAME" | cut -d: -f6)"
+    [ -n "$HOME_DIR" ] || { echo "ERROR: no home directory for $USER_NAME"; exit 1; }
+    if [ ! -d "$HOME_DIR" ]; then
+        echo "ERROR: home directory $HOME_DIR does not exist"
+        exit 1
+    fi
+    # a brand-new account has no Downloads folder yet — create it rather than failing
+    if [ ! -d "$HOME_DIR/Downloads" ]; then
+        mkdir -p "$HOME_DIR/Downloads" || { echo "ERROR: cannot create Downloads"; exit 1; }
+        chown "$USER_NAME:" "$HOME_DIR/Downloads" 2>/dev/null || true
+        chmod 0755 "$HOME_DIR/Downloads"
+        say "Created $HOME_DIR/Downloads"
+    fi
+    ENTRY="$HOME_DIR/Downloads $HOME_DIR/Downloads none bind,noexec,nosuid,nodev 0 0"
+    if ! grep -qF "$ENTRY" /etc/fstab 2>/dev/null; then
+        echo "$ENTRY" >> /etc/fstab
+        say "Added to /etc/fstab:"
+        say "  $ENTRY"
+    else
+        say "fstab entry already present."
+    fi
+    mountpoint -q "$HOME_DIR/Downloads" || mount --bind "$HOME_DIR/Downloads" "$HOME_DIR/Downloads"
+    mount -o remount,bind,noexec,nosuid,nodev "$HOME_DIR/Downloads" 2>/dev/null
+    say "Downloads is now noexec:"
+    mount | grep "$HOME_DIR/Downloads"
+    say ""
+    say "PDFs still open normally. A downloaded program can no longer be run."
+    log "downloads noexec for $USER_NAME"
+    ;;
+
+# ---------------------------------------------------------------- encrypted DNS
+dns-status)
+    dns_show
+    ;;
+
+dns-dot)
+    need_root
+    HOST="${2:-}"
+    IP="${3:-}"
+    case "$HOST" in
+        ""|*[!A-Za-z0-9.\-]*)
+            echo "ERROR: hostname '$HOST' looks invalid"; exit 1 ;;
+    esac
+    if [ -z "$IP" ]; then
+        IP="$(getent ahostsv4 "$HOST" | awk 'NR==1{print $1}')"
+    fi
+    if [ -z "$IP" ]; then
+        echo "ERROR: could not resolve $HOST to an address"; exit 1
+    fi
+    mkdir -p "$(dirname "$RESOLVED_CONF")"
+    cat > "$RESOLVED_CONF" <<CONF
+# Managed by Admin Control Manager
+[Resolve]
+DNS=$IP#$HOST
+DNSOverTLS=yes
+DNSSEC=allow-downgrade
+Domains=~.
+Cache=yes
+CONF
+    systemctl restart systemd-resolved 2>/dev/null
+    resolvectl flush-caches 2>/dev/null
+    say "Encrypted DNS configured:"
+    say "  server : $IP#$HOST"
+    say "  mode   : DNS over TLS (strict hostname validation)"
+    say ""
+    dns-show
+    log "dns-dot $HOST $IP"
+    ;;
+
+dns-reset)
+    need_root
+    rm -f "$RESOLVED_CONF"
+    systemctl restart systemd-resolved 2>/dev/null
+    resolvectl flush-caches 2>/dev/null
+    say "Encrypted DNS config removed; back to DHCP-provided resolvers."
+    log "dns reset"
+    ;;
+
+# ---------------------------------------------------------------- updates / logging
+enable-updates)
+    need_root
+    export DEBIAN_FRONTEND=noninteractive
+    say "Installing unattended-upgrades..."
+    apt-get install -y unattended-upgrades 2>&1 | tail -3
+    cat > /etc/apt/apt.conf.d/20auto-upgrades <<'CONF'
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+APT::Periodic::AutocleanInterval "7";
+CONF
+    systemctl enable --now unattended-upgrades 2>/dev/null
+    say "Automatic security updates enabled."
+    log "unattended-upgrades enabled"
+    ;;
+
+usb-log)
+    need_root
+    cat > /etc/udev/rules.d/99-acm-usb.rules <<'RULE'
+# Log every USB device insertion: which device, vendor, product.
+ACTION=="add", SUBSYSTEM=="usb", RUN+="/usr/bin/logger -t acm-usb 'USB %k %s{idVendor}:%s{idProduct} %s{manufacturer} %s{product}'"
+RULE
+    udevadm control --reload-rules 2>/dev/null
+    say "USB insertion logging enabled (journal tag: acm-usb)."
+    say "View: journalctl -t acm-usb"
+    log "usb logging enabled"
+    ;;
+
+# ---------------------------------------------------------------- accounts
+user-rename)
+    need_root
+    OLD="${2:-}"; NEW="${3:-}"
+    case "$NEW" in
+        ""|*[!a-z0-9_-]*) echo "ERROR: new name must be lowercase letters, digits, - or _"; exit 1 ;;
+    esac
+    [ "${#NEW}" -ge 3 ] || { echo "ERROR: new name too short"; exit 1; }
+    id "$OLD" >/dev/null 2>&1 || { echo "ERROR: no such user: $OLD"; exit 1; }
+    [ "$OLD" = "root" ] && { echo "refusing to rename root"; exit 1; }
+    id "$NEW" >/dev/null 2>&1 && { echo "ERROR: '$NEW' already exists"; exit 1; }
+    [ "$OLD" = "$NEW" ] && { echo "ERROR: same name"; exit 1; }
+
+    if pgrep -u "$OLD" >/dev/null 2>&1; then
+        echo "ERROR: '$OLD' has running processes (a session is open)."
+        echo "Use the staged rename — it runs before the login screen on next boot."
+        exit 2
+    fi
+    do_rename "$OLD" "$NEW"
+    ;;
+
+user-rename-stage)
+    need_root
+    OLD="${2:-}"; NEW="${3:-}"
+    case "$NEW" in
+        ""|*[!a-z0-9_-]*) echo "ERROR: new name must be lowercase letters, digits, - or _"; exit 1 ;;
+    esac
+    [ "${#NEW}" -ge 3 ] || { echo "ERROR: new name too short"; exit 1; }
+    id "$OLD" >/dev/null 2>&1 || { echo "ERROR: no such user: $OLD"; exit 1; }
+    id "$NEW" >/dev/null 2>&1 && { echo "ERROR: '$NEW' already exists"; exit 1; }
+    [ "$OLD" = "root" ] && { echo "refusing to touch root"; exit 1; }
+
+    ensure_state
+    printf '%s %s\n' "$OLD" "$NEW" > "$STATE_DIR/pending-rename"
+    chmod 600 "$STATE_DIR/pending-rename"
+    systemctl enable acm-rename.service >/dev/null 2>&1
+    say "Rename staged: $OLD -> $NEW"
+    say ""
+    say "It will run before the login screen on the next boot, then remove itself."
+    say "After rebooting, log in as '$NEW'."
+    say ""
+    say "To cancel before rebooting:  sudo rm $STATE_DIR/pending-rename"
+    log "rename staged $OLD -> $NEW"
+    ;;
+
+user-rename-pending)
+    if [ -f "$STATE_DIR/pending-rename" ]; then
+        echo "pending: $(cat "$STATE_DIR/pending-rename")"
+    else
+        echo "no rename staged"
+    fi
+    ;;
+
+user-create)
+    need_root
+    U="${2:-}"
+    PWF="${3:-}"
+    case "$U" in
+        ""|*[!a-z0-9_-]*) echo "ERROR: username must be lowercase letters, digits, - or _"; exit 1 ;;
+    esac
+    [ "${#U}" -ge 3 ] || { echo "ERROR: username too short"; exit 1; }
+    if id "$U" >/dev/null 2>&1; then
+        echo "ERROR: user '$U' already exists"; exit 1
+    fi
+    [ -f "$PWF" ] || { echo "ERROR: password file missing"; exit 1; }
+    chmod 600 "$PWF" 2>/dev/null
+    if ! adduser --gecos "" --disabled-password "$U" >/dev/null 2>&1; then
+        rm -f "$PWF"
+        echo "ERROR: adduser failed"; exit 1
+    fi
+    if ! chpasswd < "$PWF"; then
+        rm -f "$PWF"
+        echo "ERROR: could not set the password"; exit 1
+    fi
+    rm -f "$PWF"
+    for g in sudo adm disk; do gpasswd -d "$U" "$g" >/dev/null 2>&1 || true; done
+    say "Created standard account: $U"
+    say "  groups: $(id -nG "$U")"
+    say "  no sudo access"
+    log "user created $U"
+    ;;
+
+user-hide)
+    need_root
+    U="${2:-}"
+    id "$U" >/dev/null 2>&1 || { echo "ERROR: no such user: $U"; exit 1; }
+    mkdir -p /var/lib/AccountsService/users
+    F="/var/lib/AccountsService/users/$U"
+    if [ -f "$F" ] && grep -q '^Hidden=' "$F"; then
+        sed -i 's/^Hidden=.*/Hidden=true/' "$F"
+    elif [ -f "$F" ]; then
+        sed -i '0,/^\[User\]/s//\[User\]\nHidden=true/' "$F"
+    else
+        printf '[User]\nSystemAccount=false\nHidden=true\n' > "$F"
+    fi
+    chmod 600 "$F"
+    systemctl restart accounts-daemon 2>/dev/null
+    say "Hidden from the login screen: $U"
+    say "Log in with 'Not listed?' and the username, or 'su - $U' from a session."
+    log "user hidden $U"
+    ;;
+
+user-show)
+    need_root
+    U="${2:-}"
+    F="/var/lib/AccountsService/users/$U"
+    [ -f "$F" ] || { echo "ERROR: no account record for $U"; exit 1; }
+    sed -i 's/^Hidden=.*/Hidden=false/' "$F"
+    systemctl restart accounts-daemon 2>/dev/null
+    say "Shown at the login screen again: $U"
+    log "user shown $U"
+    ;;
+
+user-separation)
+    FAILED=0
+    echo "== accounts"
+    ADMINS=0
+    for u in $(awk -F: '$3>=1000 && $3<65534 {print $1}' /etc/passwd); do
+        GROUPS="$(id -nG "$u" 2>/dev/null)"
+        if echo "$GROUPS" | grep -qw sudo; then
+            echo "  $u : ADMIN (sudo)"
+            ADMINS=$((ADMINS + 1))
+        else
+            echo "  $u : standard"
+        fi
+        # these groups are root-equivalent even without sudo
+        for g in disk docker lxd libvirt; do
+            if echo "$GROUPS" | grep -qw "$g"; then
+                echo "        DANGER: member of '$g' — this group can become root"
+                FAILED=1
+            fi
+        done
+        F="/var/lib/AccountsService/users/$u"
+        if [ -f "$F" ] && grep -q '^Hidden=true' "$F"; then
+            echo "        hidden from login screen"
+        fi
+    done
+    echo
+    if [ "$ADMINS" -eq 0 ]; then
+        echo "FAIL: no account has sudo — nobody can install or update"
+        FAILED=1
+    elif [ "$ADMINS" -eq 1 ]; then
+        echo "OK: exactly one admin account"
+    else
+        echo "WARN: $ADMINS accounts have sudo (expected one)"
+    fi
+    exit "$FAILED"
+    ;;
+
+sudo-add)
+    need_root
+    U="${2:-}"
+    [ -n "$U" ] || { echo "ERROR: no username"; exit 1; }
+    id "$U" >/dev/null 2>&1 || { echo "ERROR: no such user: $U"; exit 1; }
+    if id -nG "$U" 2>/dev/null | grep -qw sudo; then
+        say "$U is already an administrator"
+    else
+        usermod -aG sudo "$U" || { echo "ERROR: usermod failed"; exit 1; }
+        say "Gave administrator rights to: $U"
+    fi
+    say "  groups: $(id -nG "$U")"
+    log "sudo added for $U"
+    ;;
+
+sudo-remove)
+    need_root
+    USER_TO_FIX="${2:-}"
+    [ -n "$USER_TO_FIX" ] || { echo "ERROR: no username"; exit 1; }
+    [ "$USER_TO_FIX" = "root" ] && { echo "refusing to touch root"; exit 1; }
+
+    # never remove the last account that can administer the machine
+    if id -nG "$USER_TO_FIX" 2>/dev/null | grep -qw sudo; then
+        OTHERS=0
+        for u in $(awk -F: '$3>=1000 && $3<65534 {print $1}' /etc/passwd); do
+            [ "$u" = "$USER_TO_FIX" ] && continue
+            if id -nG "$u" 2>/dev/null | grep -qw sudo; then OTHERS=$((OTHERS + 1)); fi
+        done
+        if [ "$OTHERS" -eq 0 ]; then
+            echo "REFUSED: '$USER_TO_FIX' is the only account with sudo."
+            echo "Removing it would leave this machine with no administrator."
+            exit 1
+        fi
+    fi
+
+    say "Removing '$USER_TO_FIX' from sudo..."
+    gpasswd -d "$USER_TO_FIX" sudo 2>&1 || say "  (was not in sudo)"
+    [ -f "/etc/sudoers.d/$USER_TO_FIX" ] && rm -f "/etc/sudoers.d/$USER_TO_FIX" && say "  removed sudoers.d entry"
+    say "Stray rules:"
+    grep -rn "$USER_TO_FIX" /etc/sudoers /etc/sudoers.d/ 2>/dev/null || say "  none"
+    log "sudo removed for $USER_TO_FIX"
+    ;;
+
+list-users)
+    awk -F: '$3>=1000 && $3<65534 {print $1}' /etc/passwd
+    ;;
+
+# ---------------------------------------------------------------- drift
+drift)
+    FAILED=0
+    REPORT="/var/log/acm-drift.log"
+    {
+        echo "== acm drift check $(date '+%F %T')"
+        for u in $(awk -F: '$3>=1000 && $3<65534 {print $1}' /etc/passwd); do
+            if id -nG "$u" 2>/dev/null | grep -qw sudo; then
+                echo "FAIL: $u is in the sudo group"; FAILED=1
+            fi
+        done
+        [ -f "$CHROME_DIR/office.json" ] || { echo "FAIL: chrome policy missing"; FAILED=1; }
+        grep -q '"PasswordManagerEnabled": false' "$CHROME_DIR/office.json" 2>/dev/null || { echo "FAIL: password manager enabled"; FAILED=1; }
+        grep -q '"SyncDisabled": true' "$CHROME_DIR/office.json" 2>/dev/null || { echo "FAIL: sync enabled"; FAILED=1; }
+        if [ -f "$DL_LEVEL" ] && [ -f "$CHROME_DIR/office.json" ]; then
+            DL="$(tr -dc '0-3' < "$DL_LEVEL" | head -c 1)"
+            [ -n "$DL" ] || DL=2
+            grep -qE '"DownloadRestrictions": '"$DL"'(,|$)' "$CHROME_DIR/office.json" || { echo "FAIL: download level drift — policy does not match $DL"; FAILED=1; }
+        fi
+        if [ -s /etc/acm/ext-force.txt ] && [ -f "$CHROME_DIR/office.json" ]; then
+            if grep -q '"force_installed"' "$CHROME_DIR/office.json"; then
+                echo "OK: extensions force-installed by policy"
+            else
+                echo "FAIL: extensions approved but not force-installed"; FAILED=1
+            fi
+        fi
+        if [ -f /etc/modprobe.d/acm-usb-storage.conf ]; then
+            echo "OK: pendrives blocked"
+        else
+            echo "WARN: pendrives allowed (temporary?)"
+        fi
+        systemctl is-enabled unattended-upgrades >/dev/null 2>&1 || { echo "FAIL: auto updates off"; FAILED=1; }
+        if [ -f "$RESOLVED_CONF" ]; then
+            if resolvectl status 2>/dev/null | grep -q '+DNSOverTLS'; then
+                echo "OK: encrypted DNS active"
+            else
+                echo "FAIL: encrypted DNS configured but not active"; FAILED=1
+            fi
+        else
+            echo "WARN: no encrypted DNS configured"
+        fi
+        command -v flatpak >/dev/null && { echo "WARN: flatpak installed"; }
+        echo "== exit $FAILED"
+    } > "$REPORT"
+    cat "$REPORT"
+    exit "$FAILED"
+    ;;
+
+install-drift-timer)
+    need_root
+    cat > /etc/systemd/system/acm-drift.service <<UNIT
+[Unit]
+Description=Admin Control Manager drift check
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/acm/acm-helper drift
+UNIT
+    cat > /etc/systemd/system/acm-drift.timer <<UNIT
+[Unit]
+Description=Daily Admin Control Manager drift check
+[Timer]
+OnCalendar=daily
+Persistent=true
+[Install]
+WantedBy=timers.target
+UNIT
+    systemctl daemon-reload
+    systemctl enable --now acm-drift.timer 2>/dev/null
+    say "Daily drift check installed."
+    say "  Result: /var/log/acm-drift.log"
+    say "  Status: systemctl list-timers acm-drift.timer"
+    say "  A non-zero exit marks the unit failed, so drift is visible in"
+    say "  'systemctl --failed' without anyone opening the GUI."
+    ;;
+
+report)
+    need_root
+    {
+        echo "Admin Control Manager report — $(date '+%F %T')"
+        echo; echo "== host"; hostname
+        echo; echo "== sudo group"; getent group sudo
+        echo; echo "== human users"; awk -F: '$3>=1000 && $3<65534 {print $1}' /etc/passwd
+        echo; echo "== chrome policy"; cat "$CHROME_DIR/office.json" 2>/dev/null || echo absent
+        echo; echo "== firefox policy"; cat "$FF_DIR/policies.json" 2>/dev/null || echo absent
+        echo; echo "== approved extensions"; cat "$EXT_ALLOW" 2>/dev/null
+        echo; echo "== force-installed"; cat "$EXT_FORCE" 2>/dev/null
+        echo; echo "== approved software"; cat "$SW_ALLOW" 2>/dev/null
+        echo; echo "== udisks"; cat "$UDISKS_CONF" 2>/dev/null || echo absent
+        echo; echo "== unattended-upgrades"; systemctl is-enabled unattended-upgrades 2>/dev/null || echo unknown
+        echo; echo "== flatpak"; command -v flatpak || echo "not installed"
+        echo; echo "== encryption"; lsblk -o NAME,FSTYPE | grep -i crypto || echo "no LUKS"
+        echo; echo "== drift log"; tail -20 /var/log/acm-drift.log 2>/dev/null || echo "no drift log"
+    } > /var/log/acm-report.txt
+    cat /var/log/acm-report.txt
+    say ""
+    say "Written to /var/log/acm-report.txt"
+    ;;
+
+hardening-all)
+    need_root
+    say "=== applying policy + browser + USB + updates ==="
+    "$0" ext-defaults
+    echo
+    policy_rebuild
+    echo
+    "$0" firefox-policy
+    echo
+    "$0" usb-noexec
+    echo
+    "$0" enable-updates
+    echo
+    "$0" usb-log
+    echo
+    "$0" install-drift-timer
+    echo
+    say "=== done. Accounts and Downloads noexec are per-user — see the Users panel. ==="
+    ;;
+
+*)
+    cat <<'USAGE'
+acm-helper <action> [args]
+
+Policy
+  chrome-policy                 rebuild policy from approved list
+  download-level [0-3]          show/set Chrome download restriction level
+  firefox-policy                same for Firefox
+
+Extensions
+  ext-state                     show approved / force-installed
+  ext-allow ID                  approve an extension
+  ext-deny ID                   remove approval
+  ext-force ID UPDATE_URL       force-install (e.g. your internal extension)
+
+Software
+  sw-state                      show approved packages
+  sw-allow PKG                  add to approved list
+  sw-deny PKG                   remove from approved list
+  sw-install                    install ONLY approved packages
+
+Media and updates
+  usb-noexec                    removable media not executable (printers unaffected)
+  downloads-noexec USER         ~/Downloads not executable
+  enable-updates                unattended security updates
+  usb-log                       log USB insertions to the journal
+
+Accounts
+  user-create USER PWDFILE      create a standard account (no sudo)
+  user-rename OLD NEW           rename an account (only if it is not logged in)
+  user-rename-stage OLD NEW     stage a rename for the next boot
+  user-rename-pending           show any staged rename
+  user-hide USER                hide an account from the login screen
+  user-show USER                show it again
+  user-separation               report who is admin, who is standard
+  sudo-remove USER              take a user out of sudo (refuses the last admin)
+  list-users                    human accounts
+
+Updates
+  update-check                  check for a newer signed release
+  self-update                   download, verify and install the latest release
+
+Maintenance
+  drift                         run checks, exit non-zero on failure
+  install-drift-timer           daily drift check via systemd
+  report                        write /var/log/acm-report.txt
+  hardening-all                 policy + firefox + usb + updates + timer
+USAGE
+    exit 1
+    ;;
+esac

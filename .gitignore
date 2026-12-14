@@ -1,0 +1,12 @@
+.DS_Store
+__pycache__/
+*.pyc
+
+# generated release artifacts
+acm-release/site/
+acm-release/acm-site.zip
+acm-tool.zip
+*.zip
+
+# private release signing key — never commit
+acm-release/keys/
